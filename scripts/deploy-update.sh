@@ -81,6 +81,11 @@ echo "   ✅ Frontend buildé"
 # ── 3. Build Tauri ────────────────────────────────────────────────────────
 echo ""
 echo "🦀 [3/6] Build Tauri (desktop app)..."
+# Nettoyer d'éventuels montages DMG ou fichiers temporaires bloquants
+hdiutil detach /Volumes/StudeoApp -force 2>/dev/null || true
+rm -f "$ROOT_DIR/src-tauri/target/release/bundle/macos/rw."*.dmg
+rm -f "$ROOT_DIR/src-tauri/target/release/bundle/macos/"*.app.tar.gz*
+
 npx tauri build
 echo "   ✅ Application buildée"
 
@@ -88,8 +93,8 @@ echo "   ✅ Application buildée"
 echo ""
 echo "🔏 [4/6] Vérification des artefacts et de la signature..."
 
-SIG_FILE=$(find "$ROOT_DIR/src-tauri/target/release/bundle" -name "*_${VERSION}_*.app.tar.gz.sig" 2>/dev/null | head -1)
-BUNDLE_FILE=$(find "$ROOT_DIR/src-tauri/target/release/bundle" -name "*_${VERSION}_*.app.tar.gz" 2>/dev/null | head -1)
+SIG_FILE=$(find "$ROOT_DIR/src-tauri/target/release/bundle" -name "*.app.tar.gz.sig" 2>/dev/null | head -1)
+BUNDLE_FILE=$(find "$ROOT_DIR/src-tauri/target/release/bundle" -name "*.app.tar.gz" 2>/dev/null | head -1)
 DMG_FILE=$(find "$ROOT_DIR/src-tauri/target/release/bundle" -name "*_${VERSION}_*.dmg" 2>/dev/null | head -1)
 
 if [ -z "$SIG_FILE" ] || [ ! -f "$SIG_FILE" ]; then

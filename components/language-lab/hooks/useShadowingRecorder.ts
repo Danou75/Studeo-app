@@ -288,7 +288,11 @@ export const useShadowingRecorder = (
 
             const blob = encodeWavBlob(chunks, sampleRate);
             const url = URL.createObjectURL(blob);
-            setShadowAudioSrc(url);
+            // Différer après le batch React courant pour éviter qu'un setShadowAudioSrc(null)
+            // appelé immédiatement après (ex: goNext()) n'écrase la nouvelle URL.
+            setTimeout(() => {
+                setShadowAudioSrc(url);
+            }, 0);
             return;
         }
 

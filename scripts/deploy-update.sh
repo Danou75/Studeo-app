@@ -60,8 +60,13 @@ echo "📝 [1/6] Mise à jour des versions..."
 # tauri.conf.json
 sed -i '' "s/\"version\": \"[0-9]*\.[0-9]*\.[0-9]*\"/\"version\": \"$VERSION\"/" "$TAURI_CONF"
 
-# Cargo.toml (package version)
-sed -i '' "0,/^version = \"[0-9]*\.[0-9]*\.[0-9]*\"/s//version = \"$VERSION\"/" "$CARGO_TOML"
+# Cargo.toml (package version — premier champ version uniquement, compatible BSD/macOS)
+node -e '
+  const fs = require("fs");
+  const [file, ver] = process.argv.slice(1);
+  const content = fs.readFileSync(file, "utf8");
+  fs.writeFileSync(file, content.replace(/^version = "[0-9]+\.[0-9]+\.[0-9]+"/m, `version = "${ver}"`));
+' "$CARGO_TOML" "$VERSION"
 
 # public/version.json
 cat > "$VERSION_JSON" <<EOF

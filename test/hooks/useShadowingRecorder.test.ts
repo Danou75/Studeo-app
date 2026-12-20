@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { getSupportedMimeType } from '../../components/language-lab/hooks/useShadowingRecorder';
+import { getSupportedMimeType, encodeWavBlob } from '../../components/language-lab/hooks/useShadowingRecorder';
 
 describe('useShadowingRecorder - getSupportedMimeType', () => {
     const originalNavigator = global.navigator;
@@ -89,5 +89,44 @@ describe('useShadowingRecorder - getSupportedMimeType', () => {
 
         const mime = getSupportedMimeType();
         expect(mime).toBe('audio/mp4');
+    });
+});
+
+describe('useShadowingRecorder - encodeWavBlob', () => {
+    it('génère un Blob audio/wav valide avec en-tête RIFF/WAVE et taille PCM exacte', async () => {
+        const chunk1 = new Float32Array([0, 0.5, -0.5, 1]);
+        const chunk2 = new Float32Array([-1, 0.25]);
+        const blob = encodeWavBlob([chunk1, chunk2], 44100);
+
+        expect(blob.type).toBe('audio/wav');
+        // 44 octets d'en-tête + 6 échantillons * 2 octets = 56 octets
+        expect(blob.size).toBe(56);
+
+        const buf = await new Promise<ArrayBuffer>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result as ArrayBuffer);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsArrayBuffer(blob);
+        });
+        const view = new DataView(buf);
+        const header = String.fromCharCode(
+            view.getUint8(0),
+            view.getUint8(1),
+            view.getUint8(2),
+            view.getUint8(3)
+        );
+        const format = String.fromCharCode(
+            view.getUint8(8),
+            view.getUint8(9),
+            view.getUint8(10),
+            view.getUint8(11)
+        );
+
+        expect(header).toBe('RIFF');
+        expect(format).toBe('WAVE');
+        expect(view.getUint32(24, true)).toBe(44100);
+        expect(view.getUint32(40, true)).toBe(12);
+        expect(view.getInt16(44, true)).toBe(0);
+        expect(view.getInt16(50, true)).toBe(32767);
     });
 });

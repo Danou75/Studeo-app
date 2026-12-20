@@ -103,7 +103,7 @@ export const useShadowingRecorder = (
     const shadowChunks = useRef<BlobPart[]>([]);
     const shadowRecorder = useRef<MediaRecorder | null>(null);
 
-    // Stream persistant & Web Audio refs (Safari / Apple)
+    // Stream & Web Audio refs (Safari / Apple)
     const activeStreamRef = useRef<MediaStream | null>(null);
     const audioCtxRef = useRef<AudioContext | null>(null);
     const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
@@ -144,7 +144,8 @@ export const useShadowingRecorder = (
         if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
             audioCtxRef.current = new AudioCtx();
         }
-        if (audioCtxRef.current.state === 'suspended') {
+        // Sur WebKit/Safari, state peut être 'suspended' ou 'interrupted'
+        if (audioCtxRef.current.state !== 'running') {
             try {
                 await audioCtxRef.current.resume();
             } catch (e) {
@@ -154,35 +155,15 @@ export const useShadowingRecorder = (
         return audioCtxRef.current;
     }, []);
 
-    const ensureLiveStream = useCallback(async (preferRawAudio: boolean): Promise<MediaStream> => {
-        const current = activeStreamRef.current;
-        const tracks = current?.getAudioTracks() ?? [];
-        const hasHealthyTrack =
-            tracks.length > 0 &&
-            tracks.every((track) => track.readyState === 'live' && track.enabled && !track.muted);
-
-        if (current && hasHealthyTrack) {
-            return current;
-        }
-
-        stopStreamTracks();
-        const fresh = await acquireAudioStream(preferRawAudio);
-        activeStreamRef.current = fresh;
-        return fresh;
-    }, [stopStreamTracks]);
-
-    /** Pré-ouvre le micro et débloque AudioContext sur geste utilisateur (utile sur Safari) */
+    /** Débloque uniquement AudioContext sur geste utilisateur sans laisser le micro ouvert pendant speechSynthesis */
     const prepareMicrophone = useCallback(async () => {
-        const useSafariWav = isSafariOrApple();
+        if (!isSafariOrApple()) return;
         try {
-            if (useSafariWav) {
-                await getOrCreateAudioContext();
-            }
-            await ensureLiveStream(useSafariWav);
+            await getOrCreateAudioContext();
         } catch (err) {
             console.warn('[useShadowingRecorder] prepareMicrophone failed:', err);
         }
-    }, [ensureLiveStream, getOrCreateAudioContext]);
+    }, [getOrCreateAudioContext]);
 
     const releaseMicrophone = useCallback(() => {
         teardownWebAudioNodes();
@@ -208,7 +189,21 @@ export const useShadowingRecorder = (
         const useSafariWav = isSafariOrApple();
 
         try {
-            const stream = await ensureLiveStream(useSafariWav);
+            // Toujours ouvrir un flux frais après speechSynthesis pour éviter les pistes mises en sourdine par WebKit
+            stopStreamTracks();
+            const stream = await acquireAudioStream(useSafariWav);
+            activeStreamRef.current = stream;
+
+            const track = stream.getAudioTracks()[0];
+            if (track) {
+                console.info('[ShadowingRecorder] start', {
+                    mode: useSafariWav ? 'safari-wav' : 'mediarecorder',
+                    label: track.label,
+                    readyState: track.readyState,
+                    muted: track.muted,
+                    enabled: track.enabled,
+                });
+            }
 
             if (useSafariWav) {
                 const ctx = await getOrCreateAudioContext();
@@ -254,9 +249,7 @@ export const useShadowingRecorder = (
                 const blob = new Blob(shadowChunks.current, { type: cleanType });
                 const url = URL.createObjectURL(blob);
                 setShadowAudioSrc(url);
-                if (!useSafariWav) {
-                    stopStreamTracks();
-                }
+                stopStreamTracks();
             };
 
             shadowRecorder.current.start();
@@ -269,24 +262,36 @@ export const useShadowingRecorder = (
 
     const stopShadowRecording = () => {
         if (isWebAudioRecordingRef.current) {
+            const ctxState = audioCtxRef.current?.state;
             const sampleRate = audioCtxRef.current?.sampleRate || 44100;
             const chunks = pcmChunksRef.current;
             pcmChunksRef.current = [];
             teardownWebAudioNodes();
+            stopStreamTracks();
             setIsRecordingShadow(false);
 
-            const hasSignal = chunks.some((chunk) => {
+            let maxAmp = 0;
+            for (const chunk of chunks) {
                 for (let i = 0; i < chunk.length; i++) {
-                    if (Math.abs(chunk[i]) > 1e-5) return true;
+                    const a = Math.abs(chunk[i]);
+                    if (a > maxAmp) maxAmp = a;
                 }
-                return false;
-            });
-            if (!hasSignal) {
-                console.warn('[useShadowingRecorder] Flux audio Safari silencieux détecté, réinitialisation du micro au prochain essai.');
-                stopStreamTracks();
             }
 
             const blob = encodeWavBlob(chunks, sampleRate);
+            console.info('[ShadowingRecorder] stop (safari-wav)', {
+                ctxState,
+                sampleRate,
+                chunkCount: chunks.length,
+                maxAmp: Number(maxAmp.toFixed(5)),
+                blobSize: blob.size,
+                blobType: blob.type,
+            });
+
+            if (chunks.length === 0 || maxAmp <= 1e-5) {
+                showToast('Aucun signal micro capté sur Safari (vérifiez le micro dans Réglages > Son).', 'info');
+            }
+
             const url = URL.createObjectURL(blob);
             // Différer après le batch React courant pour éviter qu'un setShadowAudioSrc(null)
             // appelé immédiatement après (ex: goNext()) n'écrase la nouvelle URL.

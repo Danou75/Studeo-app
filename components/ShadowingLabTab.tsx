@@ -1,6 +1,9 @@
-import React, { useEffect, useRef, useCallback, useState } from 'react';
+import React, { useEffect, useRef, useCallback, useMemo, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useShadowingMode, ShadowingPhase, SessionDuration } from './language-lab/hooks/useShadowingMode';
+import { useSequentialAudioPlayer, PlaylistItem, SequentialAudioPlayer } from './language-lab/hooks/useSequentialAudioPlayer';
+import { RecordingsPlayAllButton } from './language-lab/RecordingsPlayAllButton';
+import { useToast } from '../contexts/ToastContext';
 import { useTTS } from '../hooks/useTTS';
 import { Tutor, SavedShadowingSession } from '../types';
 
@@ -148,6 +151,12 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({ config, active
     // ── Session recordings ───────────────────────────────────────────────────
     const [sessionRecordings, setSessionRecordings] = useState<Record<string, string>>({});
     const pendingRecKeyRef = useRef<string | null>(null);
+    const { showToast } = useToast();
+    const handlePlayerError = useCallback((msg: string) => {
+        showToast(msg, 'error');
+    }, [showToast]);
+    const player = useSequentialAudioPlayer({ onError: handlePlayerError });
+    const stopPlayer = player.stop;
 
     // ── Auto-sequence ────────────────────────────────────────────────────────
     const autoTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -352,6 +361,10 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({ config, active
     useEffect(() => {
         if (!shadow.session) setSessionRecordings({});
     }, [shadow.session]);
+
+    useEffect(() => {
+        stopPlayer();
+    }, [shadow.phaseTransition, shadow.sessionComplete, shadow.session, stopPlayer]);
 
     // =========================================================================
     // SETUP SCREEN
@@ -607,9 +620,7 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({ config, active
         const nextPhase: ShadowingPhase      = isToGuided ? 'guided' : 'blind';
         const completedMeta  = PHASE_META[completedPhase];
         const nextMeta       = PHASE_META[nextPhase];
-        const phaseRecs      = shadow.sessionQueue
-            .map(p => ({ phrase: p, src: sessionRecordings[`${completedPhase}-${p.id}`] }))
-            .filter(r => r.src);
+        const phaseRecs      = shadow.sessionQueue.filter(p => sessionRecordings[`${completedPhase}-${p.id}`]);
 
         return (
             <div className="flex-1 overflow-y-auto p-5 space-y-5 pb-8">
@@ -620,17 +631,17 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({ config, active
                     <p className="text-xs opacity-60 mt-1">{shadow.sessionQueue.length} expressions complétées</p>
                 </div>
                 {phaseRecs.length > 0 && (
-                    <div>
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 mb-3 flex items-center gap-2"><i className="fas fa-headphones" /> Vos enregistrements ({phaseRecs.length})</h3>
-                        <div className="space-y-2">
-                            {phaseRecs.map(({ phrase, src }) => (
-                                <div key={phrase.id} className="bg-white dark:bg-gray-800 rounded-xl p-3 border border-gray-100 dark:border-gray-700">
-                                    <p className="text-xs font-medium text-gray-700 dark:text-gray-200 mb-1.5">{phrase.text}</p>
-                                    <audio src={src} controls className="w-full h-8" />
-                                </div>
-                            ))}
-                        </div>
-                    </div>
+                    <RecordingSection
+                        title={`Vos enregistrements (${phaseRecs.length})`}
+                        phrases={phaseRecs}
+                        phase={completedPhase}
+                        recordings={sessionRecordings}
+                        listId={completedPhase === 'guided' ? 'transition-guided' : undefined}
+                        player={player}
+                        accent={completedMeta.gradient}
+                        icon="headphones"
+                        truncateText={false}
+                    />
                 )}
                 <div className="bg-white dark:bg-gray-800 rounded-xl p-4 border border-gray-100 dark:border-gray-700 text-center">
                     <div className="flex items-center justify-center gap-2 mb-2">
@@ -679,8 +690,28 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({ config, active
                         </div>
                     ))}
                 </div>
-                {guidedRecs.length > 0 && <RecordingSection title={`👁️ Guidé — ${guidedRecs.length} enregistrements`} phrases={guidedRecs} phase="guided" recordings={sessionRecordings} />}
-                {blindRecs.length > 0  && <RecordingSection title={`🙈 Aveugle — ${blindRecs.length} enregistrements`} phrases={blindRecs}  phase="blind"  recordings={sessionRecordings} />}
+                {guidedRecs.length > 0 && (
+                    <RecordingSection
+                        title={`👁️ Guidé — ${guidedRecs.length} enregistrements`}
+                        phrases={guidedRecs}
+                        phase="guided"
+                        recordings={sessionRecordings}
+                        listId="complete-guided"
+                        player={player}
+                        accent={PHASE_META.guided.gradient}
+                    />
+                )}
+                {blindRecs.length > 0 && (
+                    <RecordingSection
+                        title={`🙈 Aveugle — ${blindRecs.length} enregistrements`}
+                        phrases={blindRecs}
+                        phase="blind"
+                        recordings={sessionRecordings}
+                        listId="complete-blind"
+                        player={player}
+                        accent={PHASE_META.blind.gradient}
+                    />
+                )}
                 <button onClick={() => { shadow.quitSession(); setSessionRecordings({}); setSessionSaved(false); }}
                     className="w-full py-4 bg-primary text-white rounded-2xl font-bold shadow-lg hover:opacity-90 transition-all">
                     <i className="fas fa-redo mr-2" /> Nouvelle session
@@ -877,17 +908,92 @@ const VoicePanel: React.FC<{ voices: SpeechSynthesisVoice[]; selected: SpeechSyn
         </div>
     );
 
-const RecordingSection: React.FC<{ title: string; phrases: { id: string; text: string }[]; phase: string; recordings: Record<string, string> }> =
-    ({ title, phrases, phase, recordings }) => (
+const RecordingSection: React.FC<{
+    title: string;
+    phrases: { id: string; text: string }[];
+    phase: string;
+    recordings: Record<string, string>;
+    listId?: string;
+    player?: SequentialAudioPlayer;
+    accent?: string;
+    icon?: string;
+    truncateText?: boolean;
+}> = ({ title, phrases, phase, recordings, listId, player, accent, icon, truncateText = true }) => {
+    const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+    const items = useMemo<PlaylistItem[]>(
+        () =>
+            phrases
+                .filter(p => Boolean(recordings[`${phase}-${p.id}`]))
+                .map(p => ({ key: `${phase}-${p.id}`, src: recordings[`${phase}-${p.id}`] })),
+        [phrases, phase, recordings]
+    );
+
+    const isThisSectionActive = Boolean(
+        player && player.status !== 'idle' && (!listId || player.activeListId === listId)
+    );
+
+    useEffect(() => {
+        if (!isThisSectionActive || !player?.currentKey) return;
+        const el = cardRefs.current[player.currentKey];
+        if (el && typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+    }, [isThisSectionActive, player?.currentKey]);
+
+    return (
         <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 mb-3">{title}</h3>
-            <div className="space-y-2">
-                {phrases.map(p => (
-                    <div key={p.id} className="bg-white dark:bg-gray-800 rounded-xl p-3 border border-gray-100 dark:border-gray-700">
-                        <p className="text-xs font-medium text-gray-700 dark:text-gray-200 mb-1.5 truncate">{p.text}</p>
-                        <audio src={recordings[`${phase}-${p.id}`]} controls className="w-full h-8" />
-                    </div>
-                ))}
+            <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 flex items-center gap-2">
+                    {icon && <i className={`fas fa-${icon}`} aria-hidden="true" />}
+                    <span>{title}</span>
+                </h3>
+                {listId && player && (
+                    <RecordingsPlayAllButton
+                        listId={listId}
+                        items={items}
+                        player={player}
+                        accent={accent}
+                    />
+                )}
+            </div>
+            <div className="space-y-2" onPlayCapture={() => player?.stop()}>
+                {phrases.map(p => {
+                    const recKey = `${phase}-${p.id}`;
+                    const isActive = isThisSectionActive && player?.currentKey === recKey;
+                    return (
+                        <div
+                            key={p.id}
+                            ref={el => { cardRefs.current[recKey] = el; }}
+                            data-active={isActive ? 'true' : undefined}
+                            className={`rounded-xl p-3 border transition-all ${
+                                isActive
+                                    ? 'bg-primary/5 dark:bg-primary/15 border-primary ring-2 ring-primary/25 shadow-sm'
+                                    : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'
+                            }`}
+                        >
+                            <div className="flex items-center gap-2 mb-1.5">
+                                {isActive && (
+                                    <i
+                                        className={`fas fa-${player?.status === 'paused' ? 'pause-circle' : 'volume-up'} text-primary text-xs flex-shrink-0`}
+                                        aria-hidden="true"
+                                    />
+                                )}
+                                <p
+                                    className={`text-xs font-medium ${
+                                        isActive
+                                            ? 'text-primary dark:text-indigo-300 font-semibold'
+                                            : 'text-gray-700 dark:text-gray-200'
+                                    } ${truncateText ? 'truncate' : ''}`}
+                                >
+                                    {p.text}
+                                </p>
+                            </div>
+                            <audio src={recordings[recKey]} controls className="w-full h-8" />
+                        </div>
+                    );
+                })}
             </div>
         </div>
     );
+};

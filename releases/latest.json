@@ -1,19 +1,11 @@
 {
-  "version": "3.2.0",
-  "notes": "Mise à jour disponible",
-  "pub_date": "2026-04-12T00:00:00Z",
+  "version": "3.3.1",
+  "notes": "Shadowing : bouton Tout écouter sur les récapitulatifs (+ correctif audio Safari)",
+  "pub_date": "2026-12-20T19:45:25Z",
   "platforms": {
-    "darwin-x86_64": {
-      "signature": "REPLACE_WITH_SIGNATURE",
-      "url": "https://github.com/Danou75/Studeo-app/releases/download/v3.2.0/StudeoApp_3.2.0_x64.app.tar.gz"
-    },
     "darwin-aarch64": {
-      "signature": "REPLACE_WITH_SIGNATURE",
-      "url": "https://github.com/Danou75/Studeo-app/releases/download/v3.2.0/StudeoApp_3.2.0_aarch64.app.tar.gz"
-    },
-    "windows-x86_64": {
-      "signature": "REPLACE_WITH_SIGNATURE",
-      "url": "https://github.com/Danou75/Studeo-app/releases/download/v3.2.0/StudeoApp_3.2.0_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRDFIVHpzbUFlVVRYaEJzK2hXWi9lM0licVc0RW1DQWJTakJYY2ZsZndGTEJJQTUvQkpna2pibnVNaXRuZ2gvakdXa1laSnRYcSs3MzJYRWl2elI0QUkyRHgrRXJDbFFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Nzk1OTE3CWZpbGU6U3R1ZGVvQXBwLmFwcC50YXIuZ3oKVERsL3dFRm41SkNqWXVTdlA2Rm9wUDV2aUl6bU5EOEN1SEZQdWdvblpLNzZHR3Z5elNVUnpGL1NwbTNGT05yN1lybUpVaGNoZTR5aVZYc1NtMnFaREE9PQo=",
+      "url": "https://github.com/Danou75/Studeo-app/releases/download/v3.3.1/StudeoApp.app.tar.gz"
     }
   }
 }

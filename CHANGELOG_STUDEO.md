@@ -1,5 +1,29 @@
 # 🎉 Changelog - Migration vers Studeo
 
+## Version 3.3.1 - 20 Décembre 2026
+
+### 🎙️ Shadowing : lecture continue des enregistrements (« Tout écouter »)
+
+Ajout d'un bouton **« Tout écouter »** sur les écrans de récapitulatif du mode Shadowing pour écouter tous les enregistrements d'une section à la suite, sans cliquer phrase par phrase :
+
+- **Emplacements** : écran de transition après la phase 2 (Shadowing guidé) et écran de fin de session (sections Guidé et Aveugle), affiché dès qu'une section contient au moins 2 enregistrements.
+- **Contrôles complets** : lecture séquentielle avec pause inter-clips de 400 ms, pause/reprise (y compris pendant la pause entre deux clips), arrêt explicite et compteur `position/total`.
+- **Confort de suivi** : mise en surbrillance et auto-scroll doux vers la phrase en cours de lecture ; arrêt automatique si un lecteur individuel `<audio>` est lancé ou à la sortie de l'écran.
+- **Fiabilité** : réutilisation d'une instance `Audio` unique pour compatibilité Safari / WKWebView (app macOS Tauri), saut automatique en cas de clip invalide et notification toast si la lecture est bloquée.
+
+#### Fichiers créés :
+
+- `components/language-lab/hooks/useSequentialAudioPlayer.ts`
+- `components/language-lab/RecordingsPlayAllButton.tsx`
+- `test/hooks/useSequentialAudioPlayer.test.ts`
+- `test/components/RecordingsPlayAllButton.test.tsx`
+
+#### Fichiers modifiés :
+
+- `components/ShadowingLabTab.tsx`
+
+---
+
 ## Version 1.0 - 11 Décembre 2024
 
 ### 🆕 Nouvelle Page d'Accueil

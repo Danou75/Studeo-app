@@ -143,8 +143,15 @@ export const useShadowingMode = ({ activeLang, config }: UseShadowingModeProps) 
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
     // Recording (single slot — component stores history)
-    const { isRecordingShadow, shadowAudioSrc, setShadowAudioSrc, startShadowRecording, stopShadowRecording } =
-        useShadowingRecorder(showToast, (k: string) => k);
+    const {
+        isRecordingShadow,
+        shadowAudioSrc,
+        setShadowAudioSrc,
+        startShadowRecording,
+        stopShadowRecording,
+        prepareMicrophone,
+        releaseMicrophone,
+    } = useShadowingRecorder(showToast, (k: string) => k);
 
     // Derived
     const targetLangName = (() => {
@@ -266,14 +273,16 @@ export const useShadowingMode = ({ activeLang, config }: UseShadowingModeProps) 
             if (phase === 'listen') {
                 setPhaseTransition('to-guided');
             } else if (phase === 'guided') {
+                releaseMicrophone();
                 setPhaseTransition('to-blind');
             } else {
                 // End of blind → session complete
+                releaseMicrophone();
                 pauseTimer();
                 setSessionComplete(true);
             }
         }
-    }, [currentIndex, sessionQueue.length, phase, pauseTimer, setShadowAudioSrc]);
+    }, [currentIndex, sessionQueue.length, phase, pauseTimer, releaseMicrophone, setShadowAudioSrc]);
 
     const goPrev = useCallback(() => {
         setShadowAudioSrc(null);
@@ -282,14 +291,20 @@ export const useShadowingMode = ({ activeLang, config }: UseShadowingModeProps) 
 
     /** Called from UI after user confirms phase transition */
     const advancePhase = useCallback(() => {
-        if (phaseTransition === 'to-guided') setPhase('guided');
-        else if (phaseTransition === 'to-blind') setPhase('blind');
+        if (phaseTransition === 'to-guided') {
+            prepareMicrophone();
+            setPhase('guided');
+        } else if (phaseTransition === 'to-blind') {
+            prepareMicrophone();
+            setPhase('blind');
+        }
         setPhaseTransition(null);
         setCurrentIndex(0);
         setShadowAudioSrc(null);
-    }, [phaseTransition, setShadowAudioSrc]);
+    }, [phaseTransition, prepareMicrophone, setShadowAudioSrc]);
 
     const quitSession = useCallback(() => {
+        releaseMicrophone();
         pauseTimer();
         setSession(null);
         setSessionQueue([]);
@@ -299,7 +314,7 @@ export const useShadowingMode = ({ activeLang, config }: UseShadowingModeProps) 
         setElapsedSeconds(0);
         setPhase('listen');
         setPhaseTransition(null);
-    }, [pauseTimer, setShadowAudioSrc]);
+    }, [pauseTimer, releaseMicrophone, setShadowAudioSrc]);
 
     // ---------------------------------------------------------------------------
     // Native JSON load (bypass AI) — directly inject a ShadowingSession
@@ -348,6 +363,7 @@ export const useShadowingMode = ({ activeLang, config }: UseShadowingModeProps) 
         elapsedSeconds, isTimerRunning, targetSeconds, progress,
         isRecordingShadow, shadowAudioSrc, setShadowAudioSrc,
         startShadowRecording, stopShadowRecording,
+        prepareMicrophone, releaseMicrophone,
         generate, goNext, goPrev, advancePhase, loadNativeSession,
         startTimer, pauseTimer, quitSession,
         targetLangName,

@@ -29,19 +29,38 @@ export function isIOSDevice(): boolean {
   );
 }
 
+function isSafariOrApple(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent;
+  const isIOS = /iPad|iPhone|iPod/.test(ua) || (typeof navigator.platform === 'string' && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isSafari = /^((?!chrome|android).)*safari/i.test(ua);
+  return isSafari || isIOS;
+}
+
 /**
  * Détecte les formats audio supportés par MediaRecorder pour choisir le meilleur.
- * iOS ne supporte pas webm — il faut utiliser audio/mp4 ou audio/aac.
+ * Sur Safari et iOS, privilégier audio/mp4 ou audio/aac.
  */
 function getSupportedMimeType(): string {
-  const candidates = [
-    'audio/webm;codecs=opus',
-    'audio/webm',
-    'audio/ogg;codecs=opus',
-    'audio/mp4',
-    'audio/aac',
-    '',  // Laisser le navigateur choisir en dernier recours
-  ];
+  if (typeof MediaRecorder === 'undefined') return '';
+
+  const candidates = isSafariOrApple()
+    ? [
+        'audio/mp4',
+        'audio/aac',
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        '',
+      ]
+    : [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg;codecs=opus',
+        'audio/mp4',
+        'audio/aac',
+        '',
+      ];
+
   for (const type of candidates) {
     if (!type || MediaRecorder.isTypeSupported(type)) {
       return type;

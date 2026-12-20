@@ -1,15 +1,37 @@
 import { useState, useRef } from 'react';
 
+function isSafariOrApple(): boolean {
+    if (typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent;
+    const isIOS = /iPad|iPhone|iPod/.test(ua) || (typeof navigator.platform === 'string' && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isSafari = /^((?!chrome|android).)*safari/i.test(ua);
+    return isSafari || isIOS;
+}
+
 /** Détecte le format audio supporté par MediaRecorder (Safari = mp4, Chrome = webm) */
-function getSupportedMimeType(): string {
-    const candidates = [
-        'audio/webm;codecs=opus',
-        'audio/webm',
-        'audio/ogg;codecs=opus',
-        'audio/mp4',
-        'audio/aac',
-        '',
-    ];
+export function getSupportedMimeType(): string {
+    if (typeof MediaRecorder === 'undefined') return '';
+
+    // Sur Safari et iOS, le lecteur audio natif d'Apple (AVFoundation) ne peut pas
+    // lire de manière fiable les Blob URLs au format WebM. Il est indispensable de
+    // prioriser audio/mp4 et audio/aac sur Safari/WebKit.
+    const candidates = isSafariOrApple()
+        ? [
+            'audio/mp4',
+            'audio/aac',
+            'audio/webm;codecs=opus',
+            'audio/webm',
+            '',
+        ]
+        : [
+            'audio/webm;codecs=opus',
+            'audio/webm',
+            'audio/ogg;codecs=opus',
+            'audio/mp4',
+            'audio/aac',
+            '',
+        ];
+
     for (const type of candidates) {
         if (!type || MediaRecorder.isTypeSupported(type)) return type;
     }
@@ -37,8 +59,9 @@ export const useShadowingRecorder = (
             };
 
             shadowRecorder.current.onstop = () => {
-                const actualMimeType = mimeType || 'audio/mp4';
-                const blob = new Blob(shadowChunks.current, { type: actualMimeType });
+                const recordedType = shadowRecorder.current?.mimeType || mimeType || (isSafariOrApple() ? 'audio/mp4' : 'audio/webm');
+                const cleanType = recordedType.split(';')[0] || recordedType;
+                const blob = new Blob(shadowChunks.current, { type: cleanType });
                 const url = URL.createObjectURL(blob);
                 setShadowAudioSrc(url);
                 stream.getTracks().forEach(track => track.stop());

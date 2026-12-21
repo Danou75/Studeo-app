@@ -1,16 +1,25 @@
-import { useState } from 'react';
-import { PronunciationChallenge, PronunciationContent, calculateSimilarity } from '../pronunciationUtils';
-import { executeAIRequest, ChatMessage } from '../../../services/conversationService';
+import { useState, useRef } from 'react';
+import {
+    PronunciationChallenge,
+    calculateSimilarity,
+    buildSourceUserPrompt,
+    mapShadowingPhrasesToChallenges,
+    extractJsonObject,
+    validatePronunciationContent,
+} from '../pronunciationUtils';
+import { splitIntoSentencesDetailed } from '../../language-lab/sourceImportUtils';
+import { executeAIRequest, ChatMessage, resolveConfig, AIRequestError } from '../../../services/conversationService';
 import { PRONUNCIATION_COACH_PROMPT } from '../../../constants/tutorPrompts';
+import { toUserFacingError, classifyAIError, sanitizeTechnicalDetails, UserFacingError, AIErrorCode } from '../../../services/aiErrorMessages';
+import type { SourcePayload } from '../../language-lab/hooks/usePronunciationSource';
 
 interface UsePronunciationCoachProps {
     activeLang: string;
     config: any;
     showToast: (msg: string, type: 'success' | 'error' | 'info') => void;
-    t: (key: string) => string;
 }
 
-export const usePronunciationCoach = ({ activeLang, config, showToast, t }: UsePronunciationCoachProps) => {
+export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePronunciationCoachProps) => {
     const [pronunciationChallenges, setPronunciationChallenges] = useState<PronunciationChallenge[]>([]);
     const [pronunciationType, setPronunciationType] = useState<'challenges' | 'dialogue'>('challenges');
     const [currentChallengeIndex, setCurrentChallengeIndex] = useState(0);
@@ -19,10 +28,88 @@ export const usePronunciationCoach = ({ activeLang, config, showToast, t }: UseP
     const [dialogueTopic, setDialogueTopic] = useState("");
     const [dialogueLevel, setDialogueLevel] = useState<'beginner' | 'intermediate' | 'advanced'>('intermediate');
     const [showTopicInput, setShowTopicInput] = useState(false);
+    const [generationError, setGenerationError] = useState<UserFacingError | null>(null);
+
+    const clearGenerationError = () => setGenerationError(null);
+
+    /**
+     * Mémorise la dernière demande de génération pour permettre l'action "Réessayer".
+     * Peut être une demande de défis aléatoires, de dialogue, ou depuis une source importée.
+     */
+    type LastGenerationRequest =
+        | { kind: 'challenges' | 'dialogue'; mode: 'challenges' | 'dialogue' }
+        | { kind: 'source'; mode: 'ai' | 'as-is'; payload: SourcePayload };
+
+    const lastGenerationRequest = useRef<LastGenerationRequest | null>(null);
+
+    const retryLastGeneration = async () => {
+        if (!lastGenerationRequest.current) return;
+        setIsGeneratingChallenges(true);
+        const req = lastGenerationRequest.current;
+        if (req.kind === 'challenges' || req.kind === 'dialogue') {
+            await generatePronunciationChallenges(req.mode);
+        } else if (req.kind === 'source') {
+            await generateFromSource(req.mode, req.payload);
+        }
+    };
+
+    /**
+     * Classe une exception IA, la stocke dans generationError et affiche un toast court.
+     * Le code peut être passé explicitement pour les erreurs de validation de réponse
+     * (EMPTY_RESPONSE, NO_JSON, ...), qui ne viennent pas d'une exception HTTP.
+     * Le détail technique est nettoyé (secrets masqués) avant log et affichage.
+     */
+    const handleGenerationError = (err: unknown, provider: string, online: boolean, explicitCode?: AIErrorCode) => {
+        const code = explicitCode ?? classifyAIError(err as Error, { provider, online });
+        const rawDetail = err instanceof AIRequestError
+            ? (err.body ?? err.message)
+            : (err instanceof Error ? err.message : String(err));
+        const { modelName } = resolveConfig(config);
+        const userError = toUserFacingError(code, { provider, online, model: modelName }, rawDetail);
+        setGenerationError(userError);
+        showToast(userError.title, 'error');
+        console.error(`[${code}] ${sanitizeTechnicalDetails(rawDetail) ?? ''}`.trim());
+    };
+
+    /**
+     * Détermine le code d'erreur quand aucun JSON exploitable n'a été extrait (§2.5) :
+     * - NO_JSON : aucune accolade ouvrante dans la réponse ;
+     * - RESPONSE_TRUNCATED : réponse non terminée par « } » (coupée par max_tokens) ;
+     * - INVALID_JSON : réponse terminée mais JSON syntaxiquement invalide.
+     */
+    const classifyMissingJson = (fullResponse: string): AIErrorCode => {
+        const trimmed = fullResponse.trim();
+        if (!trimmed.includes('{')) return 'NO_JSON';
+        if (!trimmed.endsWith('}')) return 'RESPONSE_TRUNCATED';
+        return 'INVALID_JSON';
+    };
+
+    /**
+     * Pré-vérifications avant tout appel IA (SPEC §2.7).
+     * Retourne un UserFacingError si une vérification échoue (pas de requête envoyée), sinon null.
+     */
+    const runPreChecks = (provider: string, apiKey: string, model: string, url: string): UserFacingError | null => {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            return toUserFacingError('NETWORK_OFFLINE', { provider, online: false });
+        }
+        if (provider !== 'local' && !apiKey) {
+            return toUserFacingError('MISSING_API_KEY', { provider });
+        }
+        if (!model) {
+            return toUserFacingError('MISSING_MODEL', { provider, model });
+        }
+        if (provider === 'local' && !url) {
+            return toUserFacingError('LOCAL_URL_MISSING', { provider });
+        }
+        return null;
+    };
 
     const generatePronunciationChallenges = async (mode: 'challenges' | 'dialogue' = 'challenges') => {
         setIsGeneratingChallenges(true);
         setPronunciationChallenges([]);
+        setGenerationError(null);
+        lastGenerationRequest.current = { kind: mode, mode };
+
         try {
             const systemPrompt = PRONUNCIATION_COACH_PROMPT;
             let userPrompt = '';
@@ -43,28 +130,17 @@ export const usePronunciationCoach = ({ activeLang, config, showToast, t }: UseP
             ];
 
             let fullResponse = "";
-            let apiKey = '';
-            let model = '';
-            let url = '';
 
-            if (config.provider === 'gemini') {
-                apiKey = config.geminiApiKey;
-                model = config.geminiModel;
-            } else if (config.provider === 'local') {
-                url = config.localApiUrl;
-                model = config.localModelName;
-            } else if (config.provider === 'openai') {
-                apiKey = config.openaiApiKey || '';
-                model = config.openaiModel || '';
-            } else if (config.provider === 'mistral') {
-                apiKey = config.mistralApiKey || '';
-                model = config.mistralModel || '';
-            } else if (config.provider === 'openrouter') {
-                apiKey = config.openrouterApiKey || '';
-                model = config.openrouterModel || 'openai/gpt-4o';
-            } else if (config.provider === 'anthropic') {
-                apiKey = config.anthropicApiKey || '';
-                model = config.anthropicModel || '';
+            const { apiKey, modelName: model, apiUrl: url } = resolveConfig(config);
+
+            const preCheck = runPreChecks(config.provider, apiKey || '', model || '', url || '');
+            if (preCheck) {
+                setGenerationError(preCheck);
+                showToast(preCheck.title, 'error');
+                setIsGeneratingChallenges(false);
+                setCurrentChallengeIndex(0);
+                setPronunciationResult(null);
+                return;
             }
 
              fullResponse = await executeAIRequest(
@@ -74,24 +150,186 @@ export const usePronunciationCoach = ({ activeLang, config, showToast, t }: UseP
                 model,
                 url
             );
-            
-            const jsonMatch = fullResponse.match(/\{[\s\S]*\}/);
-            if (jsonMatch) {
-                const data = JSON.parse(jsonMatch[0]) as PronunciationContent; 
-                if (data.content) {
-                    setPronunciationChallenges(data.content);
-                    setPronunciationType(data.type || 'challenges');
-                } else if ((data as any).challenges) {
-                     setPronunciationChallenges((data as any).challenges);
-                     setPronunciationType('challenges');
-                }
-                
+
+            // Validation de la réponse IA — fin de l'échec silencieux
+            const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
+            if (fullResponse.trim() === '') {
+                handleGenerationError(new Error('Réponse vide de l\'IA'), config.provider, online, 'EMPTY_RESPONSE');
+                setIsGeneratingChallenges(false);
                 setCurrentChallengeIndex(0);
                 setPronunciationResult(null);
+                return;
             }
+
+            const json = extractJsonObject(fullResponse);
+            if (!json) {
+                const missingJsonCode = classifyMissingJson(fullResponse);
+                handleGenerationError(new Error('Aucun JSON dans la réponse de l\'IA'), config.provider, online, missingJsonCode);
+                setIsGeneratingChallenges(false);
+                setCurrentChallengeIndex(0);
+                setPronunciationResult(null);
+                return;
+            }
+
+            const validation = validatePronunciationContent(json);
+            if (validation.error) {
+                handleGenerationError(new Error(validation.error), config.provider, online, validation.error);
+                setIsGeneratingChallenges(false);
+                setCurrentChallengeIndex(0);
+                setPronunciationResult(null);
+                return;
+            }
+
+            setPronunciationChallenges(validation.valid);
+            setPronunciationType(
+                json?.type === 'dialogue' || validation.valid.some((c) => c.role !== undefined)
+                    ? 'dialogue'
+                    : 'challenges'
+            );
+            setCurrentChallengeIndex(0);
+            setPronunciationResult(null);
         } catch (e) {
-            console.error("Error generating challenges", e);
-            showToast(t('common.error') || 'Erreur', 'error');
+            const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
+            handleGenerationError(e, config.provider, online);
+        } finally {
+            setIsGeneratingChallenges(false);
+        }
+    };
+
+    const generateFromSource = async (mode: 'native' | 'ai' | 'as-is', payload: SourcePayload) => {
+        setIsGeneratingChallenges(true);
+        setPronunciationChallenges([]);
+        setPronunciationType('challenges');
+        setCurrentChallengeIndex(0);
+        setPronunciationResult(null);
+        setGenerationError(null);
+
+        // Mémoriser pour "Réessayer" (uniquement les demandes qui passent par l'IA ou "telles quelles")
+        if (mode !== 'native') {
+            lastGenerationRequest.current = { kind: 'source', mode, payload };
+        }
+
+        // Validation du contenu importé : SOURCE_EMPTY / SOURCE_TOO_SHORT (§2.6, C12)
+        if (mode !== 'native') {
+            const sourceText = (payload.text || '').trim();
+            const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
+            if (sourceText.length === 0) {
+                handleGenerationError(new Error('Contenu vide'), config.provider, online, 'SOURCE_EMPTY');
+                setIsGeneratingChallenges(false);
+                return;
+            }
+            if (sourceText.length < 10) {
+                handleGenerationError(new Error('Contenu trop court'), config.provider, online, 'SOURCE_TOO_SHORT');
+                setIsGeneratingChallenges(false);
+                return;
+            }
+        }
+
+        try {
+            // « Utiliser les phrases telles quelles » — pas d'IA (D6)
+            if (mode === 'as-is') {
+                const { phrases, ignored } = splitIntoSentencesDetailed(payload.text);
+                setPronunciationChallenges(phrases.map((p) => ({ text: p, difficulty: undefined })));
+                if (ignored > 0) {
+                    showToast(
+                        `${ignored} phrase${ignored > 1 ? 's' : ''} ignorée${ignored > 1 ? 's' : ''}`,
+                        'info',
+                    );
+                }
+                return;
+            }
+
+            // Chargement direct des JSON natifs — pas d'IA (D7)
+            if (mode === 'native') {
+                if (payload.kind === 'shadowing-native') {
+                    const phrases = (payload.json as any)?.phrases || [];
+                    setPronunciationChallenges(mapShadowingPhrasesToChallenges(phrases));
+                } else if (payload.kind === 'coach-native') {
+                    const data = payload.json as any;
+                    const arr: any[] = Array.isArray(data.content) ? data.content : (data.challenges || []);
+                    const validItems = arr.filter((c: any) => typeof c?.text === 'string' && c.text.trim().length > 0);
+                    // H3 : dialogue natif sans role → alternance IA/user (speaker A/B)
+                    const isDialogue = data.type === 'dialogue' ||
+                        validItems.some((c: any) => c.role !== undefined || c.speaker !== undefined);
+                    const challenges = validItems.map((c: any, i: number) => ({
+                        text: c.text,
+                        phonetic: c.phonetic,
+                        focus: c.focus,
+                        difficulty: c.difficulty,
+                        translation: c.translation,
+                        speaker: c.speaker ?? (isDialogue ? (i % 2 === 0 ? 'A' : 'B') : undefined),
+                        role: c.role ?? (isDialogue ? (i % 2 === 0 ? 'ai' : 'user') : undefined),
+                    }));
+                    setPronunciationChallenges(challenges);
+                    if (isDialogue) setPronunciationType('dialogue');
+                }
+                return;
+            }
+
+            // Génération IA depuis la source importée (D6)
+            const systemPrompt = PRONUNCIATION_COACH_PROMPT;
+            const { userPrompt } = buildSourceUserPrompt({
+                langName: activeLang,
+                label: payload.label,
+                text: payload.text,
+                count: 10,
+            });
+
+            const messages: ChatMessage[] = [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userPrompt },
+            ];
+
+            const { apiKey, modelName: model, apiUrl: url } = resolveConfig(config);
+
+            const preCheck = runPreChecks(config.provider, apiKey || '', model || '', url || '');
+            if (preCheck) {
+                setGenerationError(preCheck);
+                showToast(preCheck.title, 'error');
+                setIsGeneratingChallenges(false);
+                setCurrentChallengeIndex(0);
+                setPronunciationResult(null);
+                return;
+            }
+
+            const fullResponse = await executeAIRequest(messages, config.provider, apiKey || '', model || '', url || '');
+
+            // Validation de la réponse IA — fin de l'échec silencieux
+            const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
+            if (fullResponse.trim() === '') {
+                handleGenerationError(new Error('Réponse vide de l\'IA'), config.provider, online, 'EMPTY_RESPONSE');
+                setIsGeneratingChallenges(false);
+                setCurrentChallengeIndex(0);
+                setPronunciationResult(null);
+                return;
+            }
+
+            const json = extractJsonObject(fullResponse);
+            if (!json) {
+                const missingJsonCode = classifyMissingJson(fullResponse);
+                handleGenerationError(new Error('Aucun JSON dans la réponse de l\'IA'), config.provider, online, missingJsonCode);
+                setIsGeneratingChallenges(false);
+                setCurrentChallengeIndex(0);
+                setPronunciationResult(null);
+                return;
+            }
+
+            const validation = validatePronunciationContent(json);
+            if (validation.error) {
+                handleGenerationError(new Error(validation.error), config.provider, online, validation.error);
+                setIsGeneratingChallenges(false);
+                setCurrentChallengeIndex(0);
+                setPronunciationResult(null);
+                return;
+            }
+
+            setPronunciationChallenges(validation.valid);
+            setPronunciationType('challenges');
+            setCurrentChallengeIndex(0);
+            setPronunciationResult(null);
+        } catch (e) {
+            const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
+            handleGenerationError(e, config.provider, online);
         } finally {
             setIsGeneratingChallenges(false);
         }
@@ -117,6 +355,8 @@ export const usePronunciationCoach = ({ activeLang, config, showToast, t }: UseP
     };
 
     return {
+        generationError,
+        clearGenerationError,
         pronunciationChallenges,
         setPronunciationChallenges,
         pronunciationType,
@@ -133,7 +373,10 @@ export const usePronunciationCoach = ({ activeLang, config, showToast, t }: UseP
         showTopicInput,
         setShowTopicInput,
         generatePronunciationChallenges,
+        generateFromSource,
         verifyPronunciation,
-        quitPronunciation
+        quitPronunciation,
+        lastGenerationRequest,
+        retryLastGeneration,
     };
 };

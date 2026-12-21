@@ -211,7 +211,7 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
     // Sub-Modes Hooks
     const studyModeProps = useStudyMode({ t, showToast, activeLang, config, tutor, onAddCards: (cards, name) => onAddCards(cards as any, name) });
     const scenarioModeProps = useScenarioMode(tutor, config, activeLang, speak, resetTranscript, setDraftMessage, showToast, t, setLabMode);
-    const pronunModeProps = usePronunciationCoach({ activeLang, config, showToast, t });
+    const pronunModeProps = usePronunciationCoach({ activeLang, config, showToast });
     const convModeProps = useConversationMode(
         tutor, config, activeLang, speak, resetTranscript, setDraftMessage, () => {}, showToast, t, setLabMode, setIsProcessing, targetedLessonsProps, onSetTargetedLessonsProps, onClearAiGenCache, onUpdateSession, initialSession, labMode
     );
@@ -495,6 +495,7 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
                     resetTranscript={resetTranscript}
                     speak={speak}
                     t={t as any}
+                    onNavigateToSettings={onNavigateToSettings}
                     {...pronunModeProps}
                 />
             )}

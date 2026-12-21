@@ -1,5 +1,55 @@
 # 🎉 Changelog - Migration vers Studeo
 
+## Version 3.3.2 - 21 Décembre 2026
+
+### 🎙️ Coach de prononciation : erreurs IA explicites et import de contenus
+
+Deux évolutions dans l'onglet **Prononciation** du Laboratoire de langues :
+
+**Erreurs IA explicites**
+
+- **Cause + conseil + action** : chaque échec de génération affiche désormais un message clair (clé API manquante ou refusée, quota atteint, modèle introuvable, service indisponible, hors ligne, serveur local injoignable, réponse vide/coupée/mal formée…) au lieu d'un simple « Erreur ».
+- **Bannière persistante + toast** : bannière rouge en haut de l'écran d'accueil du coach (titre, cause, conseil) avec boutons **Réessayer**, **Ouvrir les Réglages** et, si une source est chargée, **Utiliser tel quel** ; un toast court reprend le titre.
+- **Pré-vérifications** (avant tout appel) : hors ligne, clé API vide, modèle vide, URL locale vide — aucune requête n'est envoyée si l'un de ces contrôles échoue.
+- **Fin des échecs silencieux** : réponse vide, sans JSON, tronquée, JSON invalide, structure inattendue ou contenu vide produisent leur propre message.
+- **Détails techniques** repliables, avec masquage des secrets (clés API, jetons, `key=` dans les URL) et troncature à 300 caractères.
+
+**Import de contenu**
+
+- **Trois sources** : bloc « S'entraîner sur mes contenus » avec onglets **Fichier .md** (`.md`/`.txt`), **Transcript** (texte collé, horodatages ignorés) et **JSON** — même présentation que le Shadowing.
+- **JSON natifs** (format coach ou session Shadowing) chargés directement, sans IA ; les JSON vocabulaire, flashcards ou inconnus passent par la génération IA.
+- **Génération de 10 défis** depuis le contenu importé (texte source limité à 5 000 caractères par l'IA, avec avertissement de troncature), ou bouton **« Utiliser les phrases telles quelles »** sans IA (jusqu'à 50 phrases ; les phrases ignorées sont signalées).
+- **Erreurs d'import explicites** (fichier vide, trop gros > 1 Mo, mauvais type, illisible, JSON invalide) dans la même bannière que les erreurs IA.
+- La source importée est conservée après « Quitter » le temps de la session.
+- La difficulté des défis devient optionnelle (pas de badge quand elle n'est pas fournie) ; dialogue natif sans rôle : alternance IA / utilisateur.
+- Le message d'erreur IA est porté par une erreur dédiée (`AIRequestError`) qui expose fournisseur, statut HTTP et corps de réponse, sans changer le texte des appelants existants.
+
+#### Fichiers créés :
+
+- `services/aiErrorMessages.ts`
+- `components/language-lab/sourceImportUtils.ts`
+- `components/language-lab/hooks/usePronunciationSource.ts`
+- `components/language-lab/PronunciationSourcePanel.tsx`
+- `components/language-lab/CoachErrorBanner.tsx`
+- `test/utils/aiErrorMessages.test.ts`
+- `test/utils/sourceImportUtils.test.ts`
+- `test/utils/pronunciationUtils.test.ts`
+- `test/services/conversationService.test.ts`
+- `test/hooks/usePronunciationCoach.test.ts`
+- `test/components/CoachErrorBanner.test.tsx`
+- `test/components/PronunciationSourcePanel.test.tsx`
+
+#### Fichiers modifiés :
+
+- `components/language-lab/hooks/usePronunciationCoach.ts`
+- `components/language-lab/PronunciationCoachView.tsx`
+- `components/language-lab/pronunciationUtils.ts`
+- `components/ShadowingLabTab.tsx`
+- `components/LanguageLabScreen.tsx`
+- `services/conversationService.ts`
+
+---
+
 ## Version 3.3.1 - 20 Décembre 2026
 
 ### 🎙️ Shadowing : lecture continue des enregistrements (« Tout écouter »)

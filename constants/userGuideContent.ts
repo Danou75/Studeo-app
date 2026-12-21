@@ -156,6 +156,8 @@ Apprenez par la pratique avec des modules spécialisés :
   - *Mémoire Transversale* : L'IA se souvient de vos faiblesses détectées lors des sessions précédentes pour vous relancer subtilement dessus !
   - *Labo Vocabulaire* : Explorez des thèmes prédéfinis ou créez votre propre thème sur mesure pour obtenir instantanément des listes de vocabulaire, des expressions utiles ou des exercices interactifs.
   - *Génération Instantanée* : Double-cliquez sur n'importe quel thème prédéfini dans l'onglet Vocabulaire pour générer automatiquement les fiches sans clic additionnel. L'IA inclut systématiquement l'article grammatical précis (les genres), la traduction et des exemples.
+  - *Coach de prononciation* : Générez 10 défis ciblés ou un dialogue et travaillez votre accent phrase par phrase (écoute, micro, score, « Suivant »). En cas d'échec, un message clair indique la cause (clé API manquante ou refusée, quota, modèle introuvable, hors ligne…) et propose une action (Réessayer, ouvrir les Réglages, utiliser les phrases telles quelles).
+  - *Import dans le coach* : entraînez-vous sur vos propres contenus — fichier .md/.txt, transcript collé (horodatages ignorés) ou JSON (formats natifs du coach et du Shadowing chargés directement ; autres JSON via l'IA). Vous pouvez aussi utiliser les phrases telles quelles, sans IA.
 
 ---
 

@@ -292,6 +292,13 @@ Bonjour,Ciao,salutations
 - 📝 **Saisie** : Support clavier international
 - 🔊 **Prononciation** : Accent natif
 
+#### Laboratoire de langues — Coach de prononciation
+
+- 🎙️ **Défis de prononciation** : 10 défis aléatoires ou un dialogue, écoutés puis prononcés (reconnaissance vocale, score de similarité, phrase suivante).
+- 📥 **Import de contenus** : fichier `.md`/`.txt`, transcript collé (horodatages ignorés) ou JSON (formats natifs coach / Shadowing chargés sans IA ; autres JSON générés par l'IA).
+- 🗣️ **Utiliser les phrases telles quelles** : création de défis sans IA à partir du contenu importé.
+- ⚠️ **Erreurs explicites** : cause, conseil et action (Réessayer, Réglages, Utiliser tel quel) en bannière persistante, avec détails techniques nettoyés des secrets.
+
 ---
 
 ### 12. **Persistance des Données**

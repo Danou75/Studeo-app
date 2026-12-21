@@ -1,5 +1,9 @@
-import React, { Dispatch, SetStateAction } from 'react';
+import React, { Dispatch, SetStateAction, useState } from 'react';
 import { PronunciationChallenge } from './pronunciationUtils';
+import { usePronunciationSource, SourcePayload } from './hooks/usePronunciationSource';
+import { PronunciationSourcePanel } from './PronunciationSourcePanel';
+import { CoachErrorBanner } from './CoachErrorBanner';
+import type { UserFacingError } from '../../services/aiErrorMessages';
 
 export interface PronunciationCoachViewProps {
     activeLang: string;
@@ -19,6 +23,11 @@ export interface PronunciationCoachViewProps {
     showTopicInput: boolean;
     setShowTopicInput: (show: boolean) => void;
     generatePronunciationChallenges: (mode?: 'challenges' | 'dialogue') => void;
+    generateFromSource?: (mode: 'native' | 'ai' | 'as-is', payload: SourcePayload) => void;
+    retryLastGeneration?: () => void;
+    onNavigateToSettings?: () => void;
+    generationError: UserFacingError | null;
+    clearGenerationError: () => void;
     speak: (text: string) => void;
     transcript: string;
     resetTranscript: () => void;
@@ -45,6 +54,11 @@ export const PronunciationCoachView: React.FC<PronunciationCoachViewProps> = ({
     showTopicInput,
     setShowTopicInput,
     generatePronunciationChallenges,
+    generateFromSource,
+    retryLastGeneration,
+    onNavigateToSettings,
+    generationError,
+    clearGenerationError,
     speak,
     transcript,
     resetTranscript,
@@ -52,10 +66,13 @@ export const PronunciationCoachView: React.FC<PronunciationCoachViewProps> = ({
     startListening,
     stopListening
 }) => {
+    const source = usePronunciationSource();
+    const [showSourcePanel, setShowSourcePanel] = useState(false);
     return (
         <div className="flex-1 flex flex-col p-4 overflow-hidden relative bg-gray-50 dark:bg-gray-900">
             {!pronunciationChallenges.length ? (
-                <div className="flex-1 flex flex-col items-center justify-center text-center p-8 space-y-6">
+                <div className="flex-1 overflow-y-auto flex flex-col items-center">
+                    <div className="flex flex-col items-center justify-center text-center p-8 space-y-6 my-auto w-full">
                     <div className="w-24 h-24 bg-primary rounded-full flex items-center justify-center text-5xl shadow-lg mb-4 text-white">
                         🎙️
                     </div>
@@ -63,6 +80,24 @@ export const PronunciationCoachView: React.FC<PronunciationCoachViewProps> = ({
                     <p className="text-gray-600 dark:text-gray-300 max-w-md">
                         L'IA va générer des phrases ciblées pour travailler votre accent en {t('languages.' + (activeLang.includes('-') ? activeLang.split('-')[0] : activeLang)) || (activeLang.includes('-') ? activeLang.split('-')[0].toUpperCase() : activeLang.toUpperCase())}.
                     </p>
+                    {generationError && (
+                        <CoachErrorBanner
+                            error={generationError}
+                            onRetry={() => {
+                                retryLastGeneration?.();
+                                clearGenerationError();
+                            }}
+                            onOpenSettings={() => {
+                                clearGenerationError();
+                                onNavigateToSettings?.();
+                            }}
+                            onUseAsIs={source.payload ? () => {
+                                generateFromSource?.('as-is', source.payload!);
+                                clearGenerationError();
+                            } : undefined}
+                            onClose={clearGenerationError}
+                        />
+                    )}
                     <button 
                         onClick={() => generatePronunciationChallenges('challenges')}
                         disabled={isGeneratingChallenges}
@@ -72,7 +107,6 @@ export const PronunciationCoachView: React.FC<PronunciationCoachViewProps> = ({
                         {isGeneratingChallenges ? "Génération..." : "10 Défis Aléatoires"}
                     </button>
 
-                    
                     {!showTopicInput ? (
                         <button 
                             onClick={() => setShowTopicInput(true)}
@@ -142,6 +176,36 @@ export const PronunciationCoachView: React.FC<PronunciationCoachViewProps> = ({
                             </div>
                         </div>
                     )}
+
+                    {!showTopicInput && !showSourcePanel && (
+                        <button 
+                            onClick={() => setShowSourcePanel(true)}
+                            className="w-full sm:w-auto px-8 py-4 border border-dashed border-gray-300 dark:border-gray-700 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50 font-bold text-lg transition-colors flex items-center justify-center gap-3"
+                        >
+                            <i className="fas fa-import"></i> S'entraîner sur mes contenus
+                        </button>
+                    )}
+                    {showSourcePanel && (
+                        <button 
+                            onClick={() => setShowSourcePanel(false)}
+                            className="w-full sm:w-auto px-8 py-4 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 font-bold text-lg transition-colors flex items-center justify-center gap-3"
+                        >
+                            <i className="fas fa-arrow-left"></i> Retour
+                        </button>
+                    )}
+                    {showSourcePanel && (
+                        <div className="w-full sm:w-auto mt-4">
+                            <PronunciationSourcePanel
+                                source={source}
+                                onAction={(mode, payload) => {
+                                    generateFromSource?.(mode, payload);
+                                    setShowSourcePanel(false);
+                                }}
+                                isGenerating={isGeneratingChallenges}
+                            />
+                        </div>
+                    )}
+                    </div>
                 </div>
             ) : (
                  <div className="flex-1 flex flex-col items-center justify-start space-y-6 pt-2 max-w-2xl mx-auto w-full overflow-y-auto min-h-0 px-2 pb-10">
@@ -155,7 +219,7 @@ export const PronunciationCoachView: React.FC<PronunciationCoachViewProps> = ({
 
                     {/* CARD */}
                     <div className={`bg-white dark:bg-gray-800 rounded-3xl p-6 shadow-xl w-full border border-gray-100 dark:border-gray-700 relative transition-all ${pronunciationResult?.score && pronunciationResult.score > 80 ? 'ring-2 ring-green-400' : ''}`}>
-                        {pronunciationType === 'challenges' && (
+                        {pronunciationType === 'challenges' && pronunciationChallenges[currentChallengeIndex].difficulty && (
                             <div className={`absolute top-0 right-0 px-4 py-2 rounded-bl-2xl text-xs font-bold uppercase tracking-wider ${
                                 pronunciationChallenges[currentChallengeIndex].difficulty === 'easy' ? 'bg-green-100 text-green-700' :
                                 pronunciationChallenges[currentChallengeIndex].difficulty === 'medium' ? 'bg-yellow-100 text-yellow-700' :
@@ -207,99 +271,99 @@ export const PronunciationCoachView: React.FC<PronunciationCoachViewProps> = ({
                         )}
 
                          {/* ACTIONS */}
-                        <div className="flex justify-center gap-6">
-                            <button 
-                                onClick={() => speak(pronunciationChallenges[currentChallengeIndex].text)}
-                                className="w-14 h-14 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-600 flex items-center justify-center transition-colors shadow-sm"
-                                title="Écouter le modèle"
-                            >
-                                <i className="fas fa-volume-up text-xl"></i>
-                            </button>
-                            
-                            {/* Auto-advance for AI lines in Dialogue */}
-                            {pronunciationType === 'dialogue' && pronunciationChallenges[currentChallengeIndex].role === 'ai' && (
-                                 <button 
-                                    onClick={() => {
-                                         if (currentChallengeIndex < pronunciationChallenges.length - 1) {
-                                            setCurrentChallengeIndex(prev => (prev as number) + 1);
-                                        }
-                                    }}
-                                    className="w-14 h-14 rounded-full bg-primary hover:bg-primary-dark text-white flex items-center justify-center transition-colors shadow-sm animate-pulse"
-                                    title="Continuer"
-                                >
-                                    <i className="fas fa-arrow-right text-xl"></i>
-                                </button>
-                            )}
-                        </div>
-                    </div>
+                         <div className="flex justify-center gap-6">
+                             <button 
+                                 onClick={() => speak(pronunciationChallenges[currentChallengeIndex].text)}
+                                 className="w-14 h-14 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-600 flex items-center justify-center transition-colors shadow-sm"
+                                 title="Écouter le modèle"
+                             >
+                                 <i className="fas fa-volume-up text-xl"></i>
+                             </button>
+                             
+                             {/* Auto-advance for AI turns in Dialogue */}
+                             {pronunciationType === 'dialogue' && pronunciationChallenges[currentChallengeIndex].role === 'ai' && (
+                                  <button 
+                                     onClick={() => {
+                                          if (currentChallengeIndex < pronunciationChallenges.length - 1) {
+                                             setCurrentChallengeIndex(prev => (prev as number) + 1);
+                                         }
+                                     }}
+                                     className="w-14 h-14 rounded-full bg-primary hover:bg-primary-dark text-white flex items-center justify-center transition-colors shadow-sm animate-pulse"
+                                     title="Continuer"
+                                 >
+                                     <i className="fas fa-arrow-right text-xl"></i>
+                                 </button>
+                             )}
+                         </div>
+                     </div>
 
-                    {/* RECORDING AREA (Hidden for AI turns in dialogue) */}
-                    {!(pronunciationType === 'dialogue' && pronunciationChallenges[currentChallengeIndex].role === 'ai') && (
-                    <div className="flex flex-col items-center justify-center space-y-4 w-full">
-                        {pronunciationResult ? (
-                            <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-lg border border-gray-100 dark:border-gray-700 w-full animate-fade-in-up text-center">
-                                <div className="text-4xl mb-2">{pronunciationResult.feedback.includes('Excellent') || pronunciationResult.score > 80 ? '🌟' : pronunciationResult.score > 50 ? '👍' : '🤔'}</div>
-                                <div className={`text-2xl font-bold mb-1 ${
-                                    pronunciationResult.score > 80 ? 'text-green-500' : 
-                                    pronunciationResult.score > 50 ? 'text-yellow-500' : 'text-orange-500'
-                                }`}>
-                                    {pronunciationResult.score}% - {pronunciationResult.feedback}
-                                </div>
-                                <p className="text-gray-400 text-sm mb-4">Vous avez dit : "{transcript}"</p>
-                                
-                                <div className="flex justify-center gap-4">
-                                    <button 
-                                        onClick={() => {
-                                            setPronunciationResult(null);
-                                            resetTranscript();
-                                            // Auto-start will trigger via useEffect
-                                        }}
-                                        className="px-4 py-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-                                    >
-                                        <i className="fas fa-redo mr-2"></i> Réessayer
-                                    </button>
-                                    <button 
-                                        onClick={() => {
-                                            setPronunciationResult(null);
-                                            resetTranscript();
-                                            if (currentChallengeIndex < pronunciationChallenges.length - 1) {
-                                                setCurrentChallengeIndex(prev => (prev as number) + 1);
-                                            } else {
-                                                // End of session
-                                                setPronunciationChallenges([]);
-                                            }
-                                        }}
-                                        className="px-6 py-2 rounded-lg bg-primary text-white font-bold shadow hover:bg-primary-dark transition-colors"
-                                    >
-                                        Suivant <i className="fas fa-arrow-right ml-2"></i>
-                                    </button>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="flex flex-col items-center">
-                                <button
-                                    onClick={listeningStatus === 'listening' ? stopListening : (listeningStatus === 'processing' ? undefined : startListening)}
-                                    disabled={listeningStatus === 'processing'}
-                                    className={`w-24 h-24 rounded-full shadow-2xl flex items-center justify-center transition-all transform hover:scale-105 mb-4 ${
-                                        listeningStatus === 'listening' 
-                                            ? 'bg-red-500 text-white animate-pulse ring-4 ring-red-200'
-                                        : listeningStatus === 'processing'
-                                            ? 'bg-gray-400 text-white cursor-wait ring-4 ring-gray-200'
-                                        : 'bg-primary text-white'
-                                    }`}
-                                >
-                                    <i className={`fas fa-${listeningStatus === 'listening' ? 'stop' : listeningStatus === 'processing' ? 'spinner fa-spin' : 'microphone'} text-4xl`}></i>
-                                </button>
-                                <p className={`text-sm animate-pulse ${listeningStatus === 'listening' ? 'text-red-500 font-bold' : 'text-gray-500'}`}>
-                                    {listeningStatus === 'listening' ? "J'écoute..." : "Appuyez pour parler"}
-                                </p>
-                                {transcript && <p className="mt-4 text-gray-400 text-sm italic max-w-md text-center">"{transcript}"</p>}
-                            </div>
-                        )}
-                    </div>
-                    )}
-                </div>
-            )}
+                     {/* RECORDING AREA (Hidden for AI turns in dialogue) */}
+                     {!(pronunciationType === 'dialogue' && pronunciationChallenges[currentChallengeIndex].role === 'ai') && (
+                     <div className="flex flex-col items-center justify-center space-y-4 w-full">
+                         {pronunciationResult ? (
+                             <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-lg border border-gray-100 dark:border-gray-700 w-full animate-fade-in-up text-center">
+                                 <div className="text-4xl mb-2">{pronunciationResult.feedback.includes('Excellent') || pronunciationResult.score > 80 ? '🌟' : pronunciationResult.score > 50 ? '👍' : '🤔'}</div>
+                                 <div className={`text-2xl font-bold mb-1 ${
+                                     pronunciationResult.score > 80 ? 'text-green-500' : 
+                                     pronunciationResult.score > 50 ? 'text-yellow-500' : 'text-orange-500'
+                                 }`}>
+                                     {pronunciationResult.score}% - {pronunciationResult.feedback}
+                                 </div>
+                                 <p className="text-gray-400 text-sm mb-4">Vous avez dit : "{transcript}"</p>
+                                 
+                                 <div className="flex justify-center gap-4">
+                                     <button 
+                                         onClick={() => {
+                                             setPronunciationResult(null);
+                                             resetTranscript();
+                                             // Auto-start will trigger via useEffect
+                                         }}
+                                         className="px-4 py-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                                     >
+                                         <i className="fas fa-redo mr-2"></i> Réessayer
+                                     </button>
+                                     <button 
+                                         onClick={() => {
+                                             setPronunciationResult(null);
+                                             resetTranscript();
+                                             if (currentChallengeIndex < pronunciationChallenges.length - 1) {
+                                                 setCurrentChallengeIndex(prev => (prev as number) + 1);
+                                             } else {
+                                                 // End of session
+                                                 setPronunciationChallenges([]);
+                                             }
+                                         }}
+                                         className="px-6 py-2 rounded-lg bg-primary text-white font-bold shadow hover:bg-primary-dark transition-colors"
+                                     >
+                                         Suivant <i className="fas fa-arrow-right ml-2"></i>
+                                     </button>
+                                 </div>
+                             </div>
+                         ) : (
+                             <div className="flex flex-col items-center">
+                                 <button
+                                     onClick={listeningStatus === 'listening' ? stopListening : (listeningStatus === 'processing' ? undefined : startListening)}
+                                     disabled={listeningStatus === 'processing'}
+                                     className={`w-24 h-24 rounded-full shadow-2xl flex items-center justify-center transition-all transform hover:scale-105 mb-4 ${
+                                         listeningStatus === 'listening' 
+                                             ? 'bg-red-500 text-white animate-pulse ring-4 ring-red-200'
+                                         : listeningStatus === 'processing'
+                                             ? 'bg-gray-400 text-white cursor-wait ring-4 ring-gray-200'
+                                             : 'bg-primary text-white'
+                                     }`}
+                                 >
+                                     <i className={`fas fa-${listeningStatus === 'listening' ? 'stop' : listeningStatus === 'processing' ? 'spinner fa-spin' : 'microphone'} text-4xl`}></i>
+                                 </button>
+                                 <p className={`text-sm animate-pulse ${listeningStatus === 'listening' ? 'text-red-500 font-bold' : 'text-gray-500'}`}>
+                                     {listeningStatus === 'listening' ? "J'écoute..." : "Appuyez pour parler"}
+                                 </p>
+                                 {transcript && <p className="mt-4 text-gray-400 text-sm italic max-w-md text-center">"{transcript}"</p>}
+                             </div>
+                         )}
+                     </div>
+                     )}
+                 </div>
+             )}
         </div>
     );
 };

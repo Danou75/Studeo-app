@@ -139,6 +139,8 @@ Transform any YouTube video into educational content: comprehensive courses, rev
 - **Cross-Session Memory**: The AI remembers your recurring errors from previous sessions and subtly retests you in future dialogues!
 - **Vocabulary Lab**: Explore predefined themes or create your own custom theme to instantly get vocabulary lists, useful expressions, or interactive exercises.
 - **Instant Generation**: Double-click on any predefined theme in the Vocabulary lab to automatically generate the flashcards without an extra confirmation click. The AI systematically includes the grammatical article (genders), precise translation, and examples.
+- **Pronunciation Coach**: Generate 10 targeted challenges or a dialogue and work on your accent phrase by phrase (listen, mic, score, "Next"). When generation fails, a clear message explains why (missing or rejected API key, quota, model not found, offline…) and offers an action (Retry, open Settings, use phrases as-is).
+- **Import in the coach**: practise with your own content — a .md/.txt file, a pasted transcript (timestamps ignored) or a JSON file (native coach and Shadowing formats load directly; other JSON goes through AI). You can also use the phrases as-is, without AI.
 
 ---
 

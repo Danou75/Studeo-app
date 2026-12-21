@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { useShadowingMode, ShadowingPhase, SessionDuration } from './language-lab/hooks/useShadowingMode';
 import { useSequentialAudioPlayer, PlaylistItem, SequentialAudioPlayer } from './language-lab/hooks/useSequentialAudioPlayer';
 import { RecordingsPlayAllButton } from './language-lab/RecordingsPlayAllButton';
+import { parseMdContent, detectJsonKind, jsonToContextText, buildJsonPreview, JsonKind } from './language-lab/sourceImportUtils';
 import { useToast } from '../contexts/ToastContext';
 import { useTTS } from '../hooks/useTTS';
 import { Tutor, SavedShadowingSession } from '../types';
@@ -52,52 +53,9 @@ const formatTime = (sec: number) => {
 };
 
 // ---------------------------------------------------------------------------
-// JSON utilities (outside component for type stability)
+// JSON utilities — importées de sourceImportUtils (pas de copie locale)
+// detectJsonKind, jsonToContextText, buildJsonPreview, JsonKind
 // ---------------------------------------------------------------------------
-
-type JsonKind = 'native' | 'vocab-list' | 'flashcard' | 'generic';
-
-function detectJsonKind(data: any): JsonKind {
-    if (Array.isArray(data?.phrases) && typeof data.phrases[0]?.text === 'string') return 'native';
-    if ((Array.isArray(data?.words) && data.words.length > 0) ||
-        (Array.isArray(data?.expressions) && data.expressions.length > 0)) return 'vocab-list';
-    const cards = Array.isArray(data) ? data : data?.cards;
-    if (Array.isArray(cards) && cards?.[0]?.terms) return 'flashcard';
-    return 'generic';
-}
-
-function jsonToContextText(data: any, kind: JsonKind): string {
-    if (kind === 'vocab-list') {
-        const lines: string[] = [];
-        if (data.theme) lines.push(`# ${data.theme}\n`);
-        (data.words || []).forEach((w: any) => {
-            lines.push(`- **${w.word}** — ${w.translation}`);
-            if (w.example) lines.push(`  *${w.example}*`);
-        });
-        (data.expressions || []).forEach((ex: any) => {
-            lines.push(`- **${ex.expression}** — ${ex.translation}`);
-            if (ex.example) lines.push(`  *${ex.example}*`);
-        });
-        return lines.join('\n');
-    }
-    if (kind === 'flashcard') {
-        const arr: any[] = Array.isArray(data) ? data : (data.cards || []);
-        return arr.slice(0, 120).map((c: any) => {
-            const v = (Object.values(c.terms || {}) as string[]).filter(Boolean);
-            return v.length >= 2 ? `- **${v[0]}** — ${v[1]}` : `- ${v.join(' ')}`;
-        }).join('\n');
-    }
-    // Generic: walk all strings
-    const strs: string[] = [];
-    const walk = (o: any, d = 0) => {
-        if (d > 6 || strs.length > 300) return;
-        if (typeof o === 'string' && o.length > 2 && o.length < 400) strs.push(o);
-        else if (Array.isArray(o)) o.forEach(v => walk(v, d + 1));
-        else if (typeof o === 'object' && o) Object.values(o).forEach(v => walk(v, d + 1));
-    };
-    walk(data);
-    return strs.map(s => `- ${s}`).join('\n');
-}
 
 // ---------------------------------------------------------------------------
 // Props
@@ -180,15 +138,8 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({ config, active
     // ── Derived theme label ──────────────────────────────────────────────────
     const currentTheme = selectedTheme || customTheme || fileName || jsonFileName || 'Session';
 
-    // ── Markdown parser ──────────────────────────────────────────────────────
-    const parseMdContent = (raw: string): string => raw
-        .replace(/```[\s\S]*?```/g, '').replace(/`[^`]+`/g, '')
-        .replace(/^#{1,6}\s+/gm, '')
-        .replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\*([^*]+)\*/g, '$1').replace(/_([^_]+)_/g, '$1')
-        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-        .replace(/^[\s]*[-*+]\s+/gm, '').replace(/^[\s]*\d+\.\s+/gm, '')
-        .replace(/\|/g, ' ').replace(/^[-*_]{3,}$/gm, '')
-        .replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    // ── Markdown parser (importé de sourceImportUtils) ───────────────────
+
 
     // ── File import ──────────────────────────────────────────────────────────
     const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -213,28 +164,8 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({ config, active
                 const data = JSON.parse(ev.target?.result as string);
                 const kind = detectJsonKind(data);
                 setJsonData(data); setJsonFileName(file.name.replace(/\.json$/i, '')); setJsonKind(kind);
-                let items: string[] = [];
-                if (kind === 'native') {
-                    items = (data.phrases || []).slice(0, 4).map((p: any) => p.text);
-                } else if (kind === 'vocab-list') {
-                    items = [
-                        ...(data.words || []).slice(0, 2).map((w: any) => w.word),
-                        ...(data.expressions || []).slice(0, 2).map((x: any) => x.expression),
-                    ];
-                } else if (kind === 'flashcard') {
-                    const c: any[] = Array.isArray(data) ? data : (data.cards || []);
-                    items = c.slice(0, 4).map((x: any) => (Object.values(x.terms || {})[0] as string) || '');
-                } else {
-                    const s: string[] = [];
-                    const w = (o: any, d = 0) => {
-                        if (d > 3 || s.length > 4) return;
-                        if (typeof o === 'string' && o.length > 2) s.push(o);
-                        else if (Array.isArray(o)) o.forEach(x => w(x, d + 1));
-                        else if (typeof o === 'object' && o) Object.values(o).forEach(x => w(x, d + 1));
-                    };
-                    w(data); items = s.slice(0, 4);
-                }
-                setJsonPreview(items.filter(Boolean));
+                const preview = buildJsonPreview(data, kind);
+                setJsonPreview(preview.items);
             } catch {
                 setJsonData(null); setJsonKind(null);
                 setJsonPreview(['❌ Fichier JSON invalide ou corrompu']);
@@ -248,7 +179,7 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({ config, active
         ? { text: fileContent, label: fileName || 'Fichier .md' }
         : contentMode === 'transcript' && transcriptContent
         ? { text: transcriptContent, label: 'Transcript YouTube' }
-        : contentMode === 'json' && jsonData && jsonKind && jsonKind !== 'native'
+        : contentMode === 'json' && jsonData && jsonKind && jsonKind !== 'shadowing-native'
         ? { text: jsonToContextText(jsonData, jsonKind), label: jsonFileName || 'Fichier JSON' }
         : undefined;
 
@@ -262,7 +193,7 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({ config, active
 
     // ── handleLaunch ──────────────────────────────────────────────────────────
     const handleLaunch = useCallback(() => {
-        if (contentMode === 'json' && jsonKind === 'native' && jsonData) {
+        if (contentMode === 'json' && jsonKind === 'shadowing-native' && jsonData) {
             shadow.loadNativeSession(jsonData);
         } else {
             shadow.generate(currentTheme, level, sourceContext);
@@ -561,19 +492,19 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({ config, active
                                         <i className="fas fa-file-code text-primary text-sm" />
                                         <span className="text-xs font-bold text-gray-700 dark:text-gray-200 flex-1 truncate">{jsonFileName}.json</span>
                                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                            jsonKind === 'native'     ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300'
+                                            jsonKind === 'shadowing-native'     ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300'
                                             : jsonKind === 'vocab-list'? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
                                             : jsonKind === 'flashcard' ? 'bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300'
                                             : 'bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300'
                                         }`}>
-                                            {jsonKind === 'native' ? '✅ Format natif' : jsonKind === 'vocab-list' ? '📚 Vocabulaire' : jsonKind === 'flashcard' ? '🃏 Flashcards' : '🔍 Inconnu'}
+                                            {jsonKind === 'shadowing-native' ? '✅ Format natif' : jsonKind === 'vocab-list' ? '📚 Vocabulaire' : jsonKind === 'flashcard' ? '🃏 Flashcards' : '🔍 Inconnu'}
                                         </span>
                                         <button onClick={() => { setJsonData(null); setJsonFileName(''); setJsonKind(null); setJsonPreview([]); }} className="text-gray-400 hover:text-red-500 transition-colors">
                                             <i className="fas fa-times text-xs" />
                                         </button>
                                     </div>
-                                    <div className={`rounded-xl p-3 text-xs border ${jsonKind === 'native' ? 'bg-emerald-50 dark:bg-emerald-900/10 border-emerald-100 dark:border-emerald-800' : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-700'}`}>
-                                        {jsonKind === 'native' ? (
+                                    <div className={`rounded-xl p-3 text-xs border ${jsonKind === 'shadowing-native' ? 'bg-emerald-50 dark:bg-emerald-900/10 border-emerald-100 dark:border-emerald-800' : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-700'}`}>
+                                        {jsonKind === 'shadowing-native' ? (
                                             <p className="text-emerald-700 dark:text-emerald-300 font-semibold flex items-center gap-1 mb-1.5"><i className="fas fa-bolt" /> Chargement direct — pas d'IA nécessaire</p>
                                         ) : (
                                             <p className="text-gray-500 dark:text-gray-400 mb-1.5">
@@ -602,7 +533,7 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({ config, active
                 >
                     {shadow.isGenerating
                         ? <><i className="fas fa-spinner fa-spin" /> <span>Génération en cours...</span></>
-                        : contentMode === 'json' && jsonKind === 'native'
+                        : contentMode === 'json' && jsonKind === 'shadowing-native'
                         ? <><i className="fas fa-bolt" /> <span>Charger directement ({shadow.duration} min)</span></>
                         : <><i className={`fas fa-${contentMode === 'file' ? 'file-alt' : contentMode === 'transcript' ? 'play-circle' : contentMode === 'json' ? 'code' : 'microphone'}`} /> <span>Lancer la session de {shadow.duration} min</span></>
                     }

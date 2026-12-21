@@ -25,4 +25,12 @@ dist-ssr
 .vercel
 .env
 .env*.local
+.env.production
 tsconfig.tsbuildinfo
+tsconfig.node.tsbuildinfo
+
+# Fichiers parasites / couverture / archives
+coverage/
+scratch/
+*.zip
+

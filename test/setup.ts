@@ -1,4 +1,15 @@
 import '@testing-library/jest-dom';
+import { vi } from 'vitest';
+
+// Mock idb-keyval : jsdom n'implémente pas IndexedDB. Sans ce mock, les stores
+// Zustand persistés (flashcards, gamification, quiz, study content) produisent
+// des unhandled rejections « indexedDB is not defined » à chaque écriture.
+vi.mock('idb-keyval', () => ({
+    get: vi.fn(async () => undefined),
+    set: vi.fn(async () => undefined),
+    del: vi.fn(async () => undefined),
+    clear: vi.fn(async () => undefined),
+}));
 
 // Mock localStorage for tests
 class LocalStorageMock {

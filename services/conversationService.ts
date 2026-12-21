@@ -6,6 +6,23 @@ export interface ChatMessage {
 }
 
 /**
+ * Erreur levée par executeAIRequest, portant le fournisseur, le statut HTTP
+ * et le corps de réponse brut. Le message est identique à l'existant pour
+ * ne pas casser les appelants qui lisent `.message`.
+ */
+export class AIRequestError extends Error {
+    provider: AIProvider;
+    status?: number;
+    body?: string;
+    constructor(message: string, provider: AIProvider, status?: number, body?: string) {
+        super(message);
+        this.provider = provider;
+        this.status = status;
+        this.body = body;
+    }
+}
+
+/**
  * Retourne l'URL pour les appels chat OpenRouter.
  * - Sur Mac/Tauri et en développement local : appel direct.
  * - Sur PWA web (iOS Safari, Android, etc.) : via le proxy Vercel
@@ -55,7 +72,10 @@ export const executeAIRequest = async (
             })
         });
 
-        if (!response.ok) throw new Error(`${provider} Error: ${await response.text()}`);
+        if (!response.ok) {
+            const body = await response.text();
+            throw new AIRequestError(`${provider} Error: ${body}`, provider, response.status, body);
+        }
         const data = await response.json();
         return data.choices?.[0]?.message?.content || "";
     }
@@ -85,7 +105,10 @@ export const executeAIRequest = async (
             })
         });
 
-        if (!response.ok) throw new Error(`OpenRouter Error: ${await response.text()}`);
+        if (!response.ok) {
+            const body = await response.text();
+            throw new AIRequestError(`OpenRouter Error: ${body}`, provider, response.status, body);
+        }
         const data = await response.json();
         return data.choices?.[0]?.message?.content || "";
     }
@@ -118,7 +141,10 @@ export const executeAIRequest = async (
             })
         });
 
-        if (!response.ok) throw new Error(`Anthropic Error: ${await response.text()}`);
+        if (!response.ok) {
+            const body = await response.text();
+            throw new AIRequestError(`Anthropic Error: ${body}`, provider, response.status, body);
+        }
         const data = await response.json();
         return data.content[0].text;
     }
@@ -149,7 +175,10 @@ export const executeAIRequest = async (
             body: JSON.stringify(body)
         });
 
-        if (!response.ok) throw new Error(`Gemini Error: ${await response.text()}`);
+        if (!response.ok) {
+            const body = await response.text();
+            throw new AIRequestError(`Gemini Error: ${body}`, provider, response.status, body);
+        }
         const data = await response.json();
         return data.candidates?.[0]?.content?.parts?.[0]?.text || "";
     }
@@ -168,7 +197,10 @@ export const executeAIRequest = async (
             })
         });
 
-        if (!response.ok) throw new Error(`Local AI Error: ${await response.text()}`);
+        if (!response.ok) {
+            const body = await response.text();
+            throw new AIRequestError(`Local AI Error: ${body}`, provider, response.status, body);
+        }
         const data = await response.json();
         return data.choices?.[0]?.message?.content || "";
     }

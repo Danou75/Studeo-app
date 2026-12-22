@@ -282,9 +282,9 @@ create policy "own rows" on public.saved_source_contents
 - [x] I2. **GO #1 (Daniel)** : revue du résultat en local.
 
 ### J. Déploiement GitHub + Vercel
-- [ ] J1. Commit(s) fichier par fichier (`git add <fichier>`, jamais `git add -A`).
-- [ ] J2. Push de la branche → preview Vercel ; vérifier la synchro Supabase sur la preview.
-- [ ] J3. Fusion → production Vercel ; smoke test.
+- [x] J1. Commit(s) fichier par fichier (`git add <fichier>`, jamais `git add -A`).
+- [x] J2. Push de la branche → preview Vercel ; vérifier la synchro Supabase sur la preview.
+- [x] J3. Fusion → production Vercel ; smoke test.
 
 ### K. Release Tauri
 - [ ] K1. **GO #2 (Daniel)** avant release.

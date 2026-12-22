@@ -1,11 +1,11 @@
 {
-  "version": "3.3.2",
-  "notes": "Coach de prononciation : erreurs IA explicites et import de contenus (.md, transcript, JSON)",
-  "pub_date": "2026-12-21T14:00:38Z",
+  "version": "3.3.3",
+  "notes": "Coach de prononciation : mode lecture auto, bouton Passer, récapitulatif et confettis, limite 75 phrases, onglet Sources sauvegardées et synchro Supabase",
+  "pub_date": "2026-12-22T15:43:48Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRDFIVHpzbUFlVWRNaTBQU2d0OVN6K3M5YnExM3l5dWxCWGd3OVEyaWw4NHZiOHltcFBjZDViSERiTmVXVGU2N3FTVngzbUVMQnJPakQvUUcyOUZkSlprbWMzZWFUa0FrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODYxNjMxCWZpbGU6U3R1ZGVvQXBwLmFwcC50YXIuZ3oKVjI4MDdRNy85QTVaOU5xY3BLd3g1NDV2ay82cWtwMGQzZHhIcnJLREVDKzZZZms1YVZ1azVUeDcwSlBxejJCVFR5c3ZNMithVHVTclc3ZU1MK215RHc9PQo=",
-      "url": "https://github.com/Danou75/Studeo-app/releases/download/v3.3.2/StudeoApp.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRDFIVHpzbUFlVWIxVStwKzJvM29iWkpXWS9sWjlZaHRZR1ArS2Y5eDBiSDZPbmJFTFplNEFaRTBHcThabXpmK1dDYWhmcDRORjNYKzdqdG1xZVY4d3B6M01IZ3BVV3dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTU0MjE5CWZpbGU6U3R1ZGVvQXBwLmFwcC50YXIuZ3oKZXlUTzE5R3FZaWlCYUN2Z2xlT2dUbURJcG93Qk0yR3VWSCtGMERWTVo5UzNZa3pTemJiM2RiMHJZaFBXQk13cXZqVSt5SVFuUW9pa21DUlJjRlFDQ1E9PQo=",
+      "url": "https://github.com/Danou75/Studeo-app/releases/download/v3.3.3/StudeoApp.app.tar.gz"
     }
   }
 }

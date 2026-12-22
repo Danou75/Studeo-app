@@ -86,6 +86,11 @@ export function useCloudPush(p: UseCloudPushParams) {
             if (chatSessions.length > 0) {
                 await syncService.syncChatSessions(p.user.id, chatSessions);
             }
+
+            await syncService.syncSavedSources(p.user.id, p.coordinator.savedSourceContents || []);
+            await syncService.syncSavedShadowingSessions(p.user.id, p.coordinator.savedShadowingSessions || []);
+            await syncService.syncSavedVocabLists(p.user.id, p.coordinator.savedVocabLists || []);
+            await syncService.syncSavedConvSessions(p.user.id, p.coordinator.savedConvSessions || []);
             
             console.log("☁️ Cloud Push: OK");
             p.setCanAutoPush(true);

@@ -50,6 +50,10 @@ interface LanguageLabScreenProps {
     onStartFlashcardQuiz?: (setName: string) => void;
     onSaveShadowingSession?: (session: import('../types').SavedShadowingSession) => void;
     initialShadowingSession?: import('../types').SavedShadowingSession;
+    savedSourceContents?: import('../types').SavedSourceContent[];
+    onSaveSourceContent?: (source: import('../types').SavedSourceContent) => void;
+    initialSourceContent?: import('../types').SavedSourceContent;
+    initialLabMode?: 'pronunciation' | 'shadowing';
 }
 
 export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
@@ -72,6 +76,10 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
     onStartFlashcardQuiz,
     onSaveShadowingSession,
     initialShadowingSession,
+    savedSourceContents,
+    onSaveSourceContent,
+    initialSourceContent,
+    initialLabMode,
 }) => {
     const { config } = useAIConfig();
     const { showToast } = useToast();
@@ -151,6 +159,12 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
             setLabMode('shadowing');
         }
     }, [initialShadowingSession?.id]);
+
+    useEffect(() => {
+        if (initialSourceContent && initialLabMode) {
+            setLabMode(initialLabMode);
+        }
+    }, [initialSourceContent?.id, initialLabMode]);
 
     useEffect(() => {
         if (!initialSession && !initialVocabList && vocabLabCache && vocabLabCache['__active_theme__']) {
@@ -496,6 +510,10 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
                     speak={speak}
                     t={t as any}
                     onNavigateToSettings={onNavigateToSettings}
+                    tutorId={tutor?.id}
+                    savedSourceContents={savedSourceContents}
+                    onSaveSourceContent={onSaveSourceContent}
+                    initialSourceContent={initialLabMode === 'pronunciation' ? initialSourceContent : undefined}
                     {...pronunModeProps}
                 />
             )}
@@ -521,6 +539,8 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
                     tutor={tutor}
                     onSaveSession={onSaveShadowingSession}
                     initialSession={initialShadowingSession}
+                    onSaveSourceContent={onSaveSourceContent}
+                    initialSourceContent={initialLabMode === 'shadowing' ? initialSourceContent : undefined}
                 />
             )}
             </div>

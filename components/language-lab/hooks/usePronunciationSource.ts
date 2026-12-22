@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo } from 'react';
+import { v4 as uuidv4 } from 'uuid';
 import {
     readTextFile,
     parseMdContent,
@@ -11,6 +12,31 @@ import {
     SOURCE_IMPORT_MAX_CHARS,
 } from '../sourceImportUtils';
 import { toUserFacingError, UserFacingError } from '../../../services/aiErrorMessages';
+import type { SavedSourceContent } from '../../../types';
+
+export function toSavedSourceContent(
+    payload: SourcePayload,
+    options: { origin: 'pronunciation' | 'shadowing'; language?: string; tutorId?: string }
+): SavedSourceContent {
+    const now = new Date().toISOString();
+    const kind: SavedSourceContent['kind'] =
+        payload.kind === 'md' || payload.kind === 'transcript' ? payload.kind : 'json';
+
+    return {
+        id: uuidv4(),
+        name: payload.label || (kind === 'transcript' ? `Transcript du ${new Date().toLocaleDateString('fr-FR')}` : 'Source sans titre'),
+        kind,
+        text: payload.text,
+        json: payload.json,
+        jsonKind: kind === 'json' ? payload.kind : undefined,
+        charCount: payload.text.length,
+        language: options.language,
+        origin: options.origin,
+        tutorId: options.tutorId,
+        savedAt: now,
+        updatedAt: now,
+    };
+}
 
 export type SourceTab = 'file' | 'transcript' | 'json';
 
@@ -52,6 +78,7 @@ export interface UsePronunciationSourceReturn {
     truncated: boolean;
     openFilePicker: (tab: SourceTab) => void;
     removeSource: (tab: SourceTab) => void;
+    loadSavedSource: (saved: SavedSourceContent) => void;
     clearAll: () => void;
 }
 
@@ -163,6 +190,27 @@ export const usePronunciationSource = (): UsePronunciationSourceReturn => {
         else if (chosenTab === 'json') setJson(null);
     }, []);
 
+    const loadSavedSource = useCallback((saved: SavedSourceContent) => {
+        setImportError(null);
+        if (saved.kind === 'md') {
+            setTab('file');
+            setFile({
+                name: saved.name,
+                text: saved.text,
+                preview: saved.text.slice(0, 300) + (saved.text.length > 300 ? '…' : ''),
+            });
+        } else if (saved.kind === 'transcript') {
+            setTab('transcript');
+            setTranscript(saved.text);
+        } else if (saved.kind === 'json') {
+            setTab('json');
+            const data = saved.json ?? {};
+            const kind = detectJsonKind(data);
+            const preview = buildJsonPreview(data, kind);
+            setJson({ name: saved.name, data, kind, preview: preview.items });
+        }
+    }, []);
+
     const clearAll = useCallback(() => {
         setFile(null);
         setTranscript('');
@@ -185,6 +233,7 @@ export const usePronunciationSource = (): UsePronunciationSourceReturn => {
         truncated,
         openFilePicker,
         removeSource,
+        loadSavedSource,
         clearAll,
     };
 };

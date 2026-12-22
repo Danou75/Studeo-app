@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     UsePronunciationSourceReturn,
     SourcePayload,
@@ -6,11 +6,14 @@ import {
 } from './hooks/usePronunciationSource';
 import { JsonKind } from './sourceImportUtils';
 import { CoachErrorBanner } from './CoachErrorBanner';
+import type { SavedSourceContent } from '../../types';
 
 interface PronunciationSourcePanelProps {
     source: UsePronunciationSourceReturn;
     onAction: (mode: 'native' | 'ai' | 'as-is', payload: SourcePayload) => void;
     isGenerating: boolean;
+    onSaveSource?: (payload: SourcePayload) => void;
+    savedSources?: SavedSourceContent[];
 }
 
 const TYPE_BADGES: Record<JsonKind | 'md' | 'transcript', { label: string; color: string }> = {
@@ -27,8 +30,15 @@ export const PronunciationSourcePanel: React.FC<PronunciationSourcePanelProps> =
     source,
     onAction,
     isGenerating,
+    onSaveSource,
+    savedSources = [],
 }) => {
-    const { tab, setTab, file, transcript, json, importError, clearImportError, payload, isNative, charCount, openFilePicker, removeSource, clearAll } = source;
+    const { tab, setTab, file, transcript, json, importError, clearImportError, payload, isNative, charCount, openFilePicker, removeSource, loadSavedSource, clearAll } = source;
+    const [justSaved, setJustSaved] = useState(false);
+
+    useEffect(() => {
+        setJustSaved(false);
+    }, [payload?.label, payload?.text]);
 
     return (
         <section className="space-y-3">
@@ -194,6 +204,51 @@ export const PronunciationSourcePanel: React.FC<PronunciationSourcePanelProps> =
                                 </button>
                             </>
                         )}
+                    </div>
+
+                    {onSaveSource && (
+                        <button
+                            onClick={() => {
+                                onSaveSource(payload);
+                                setJustSaved(true);
+                            }}
+                            disabled={isGenerating || justSaved}
+                            className={`w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border transition-colors ${
+                                justSaved
+                                    ? 'border-emerald-500 text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20 cursor-default'
+                                    : 'border-primary/40 text-primary hover:bg-primary/10'
+                            }`}
+                        >
+                            {justSaved ? (
+                                <><i className="fas fa-check" /> Source sauvegardée dans Mes Leçons</>
+                            ) : (
+                                <><i className="fas fa-bookmark" /> Sauvegarder cette source</>
+                            )}
+                        </button>
+                    )}
+                </div>
+            )}
+
+            {savedSources.length > 0 && (
+                <div className="pt-3 border-t border-gray-200 dark:border-gray-800 space-y-2 text-left">
+                    <div className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                        Mes sources sauvegardées ({savedSources.length})
+                    </div>
+                    <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                        {savedSources.map((s) => (
+                            <button
+                                key={s.id}
+                                onClick={() => loadSavedSource(s)}
+                                className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-primary text-left transition-colors"
+                            >
+                                <span className="text-xs font-medium text-gray-800 dark:text-gray-200 truncate">
+                                    {s.kind === 'md' ? '📄' : s.kind === 'transcript' ? '📋' : '🔧'} {s.name}
+                                </span>
+                                <span className="text-[10px] text-gray-400 shrink-0">
+                                    {s.charCount} car.
+                                </span>
+                            </button>
+                        ))}
                     </div>
                 </div>
             )}

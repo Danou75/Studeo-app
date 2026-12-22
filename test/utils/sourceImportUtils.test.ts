@@ -8,6 +8,7 @@ import {
     cleanTranscript,
     splitIntoSentences,
     readTextFile,
+    MAX_SOURCE_PHRASES,
 } from '../../components/language-lab/sourceImportUtils';
 
 // Tests sur le module partagé extrait du Shadowing (C1 / C2 / C4).
@@ -179,11 +180,23 @@ describe('splitIntoSentencesDetailed (R13)', () => {
         expect(ignored).toBe(3);
     });
 
-    it('plafonne à 50 phrases et compte le surplus comme ignoré', () => {
-        const text = Array.from({ length: 60 }, (_, i) => `Phrase ${i}.`).join(' ');
+    it(`plafonne à ${MAX_SOURCE_PHRASES} phrases et compte le surplus comme ignoré`, () => {
+        const text = Array.from({ length: 80 }, (_, i) => `Phrase ${i}.`).join(' ');
         const { phrases, ignored } = splitIntoSentencesDetailed(text);
-        expect(phrases).toHaveLength(50);
-        expect(ignored).toBe(10);
+        expect(phrases).toHaveLength(MAX_SOURCE_PHRASES);
+        expect(ignored).toBe(80 - MAX_SOURCE_PHRASES);
+    });
+
+    it('compte correctement les phrases ignorées pour 76 et 200 phrases', () => {
+        const text76 = Array.from({ length: 76 }, (_, i) => `Phrase ${i}.`).join(' ');
+        const res76 = splitIntoSentencesDetailed(text76);
+        expect(res76.phrases).toHaveLength(MAX_SOURCE_PHRASES);
+        expect(res76.ignored).toBe(76 - MAX_SOURCE_PHRASES);
+
+        const text200 = Array.from({ length: 200 }, (_, i) => `Phrase ${i}.`).join(' ');
+        const res200 = splitIntoSentencesDetailed(text200);
+        expect(res200.phrases).toHaveLength(MAX_SOURCE_PHRASES);
+        expect(res200.ignored).toBe(200 - MAX_SOURCE_PHRASES);
     });
 });
 
@@ -205,9 +218,9 @@ describe('splitIntoSentences (nouveau)', () => {
         expect(splitIntoSentences('Même phrase. Même phrase. Autre.')).toEqual(['Même phrase.', 'Autre.']);
     });
 
-    it('plafonne à 50 phrases', () => {
-        const long = 'Phrase. '.repeat(60);
-        expect(splitIntoSentences(long).length).toBeLessThanOrEqual(50);
+    it(`plafonne à ${MAX_SOURCE_PHRASES} phrases`, () => {
+        const long = 'Phrase. '.repeat(85);
+        expect(splitIntoSentences(long).length).toBeLessThanOrEqual(MAX_SOURCE_PHRASES);
     });
 
     it('n\'utilise pas de lookbehind (compatible Safari ancien)', () => {

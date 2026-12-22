@@ -724,16 +724,24 @@ export const useAppCoordinator = () => {
         librarySuggestions: studyContent.librarySuggestions,
         setLibrarySuggestions: studyContent.setLibrarySuggestions,
         savedConvSessions: studyContent.savedConvSessions,
+        setSavedConvSessions: studyContent.setSavedConvSessions,
         handleSaveConvSession: studyContent.handleSaveConvSession,
         handleDeleteConvSession: studyContent.handleDeleteConvSession,
         savedVocabLists: studyContent.savedVocabLists,
+        setSavedVocabLists: studyContent.setSavedVocabLists,
         handleSaveVocabList: studyContent.handleSaveVocabList,
         handleDeleteVocabList: studyContent.handleDeleteVocabList,
         handleRenameVocabList: studyContent.handleRenameVocabList,
         savedShadowingSessions: studyContent.savedShadowingSessions,
+        setSavedShadowingSessions: studyContent.setSavedShadowingSessions,
         handleSaveShadowingSession: studyContent.handleSaveShadowingSession,
         handleDeleteShadowingSession: studyContent.handleDeleteShadowingSession,
         handleRenameShadowingSession: studyContent.handleRenameShadowingSession,
+        savedSourceContents: studyContent.savedSourceContents,
+        setSavedSourceContents: studyContent.setSavedSourceContents,
+        handleSaveSourceContent: studyContent.handleSaveSourceContent,
+        handleDeleteSourceContent: studyContent.handleDeleteSourceContent,
+        handleRenameSourceContent: studyContent.handleRenameSourceContent,
         
         aiModalInitialTopic, aiModalInitialMode, aiModalInitialContext,
         setAiModalInitialContext,
@@ -811,6 +819,10 @@ export const useAppCoordinator = () => {
             studyContent.setStudyPrograms([]);
             studyContent.setCurriculumSuggestions([]);
             studyContent.setLibrarySuggestions([]);
+            studyContent.setSavedConvSessions([]);
+            studyContent.setSavedVocabLists([]);
+            studyContent.setSavedShadowingSessions([]);
+            studyContent.setSavedSourceContents([]);
             gamification.setGamificationData(INITIAL_GAMIFICATION_DATA);
             useQuizStore.getState().setHistory([]);
             useQuizStore.getState().setPersistentErrors({});

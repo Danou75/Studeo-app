@@ -1,6 +1,6 @@
 
 import { v4 as uuidv4 } from 'uuid';
-import { Lesson, StudyProgram, Screen, ConversationSession, SavedVocabList, SavedShadowingSession } from '../types';
+import { Lesson, StudyProgram, Screen, ConversationSession, SavedVocabList, SavedShadowingSession, SavedSourceContent } from '../types';
 import { useToast } from '../contexts/ToastContext';
 import { useStudyContentStore } from '../stores/useStudyContentStore';
 
@@ -15,6 +15,7 @@ export const useStudyContent = () => {
         savedConvSessions, setSavedConvSessions,
         savedVocabLists, setSavedVocabLists,
         savedShadowingSessions, setSavedShadowingSessions,
+        savedSourceContents, setSavedSourceContents,
     } = useStudyContentStore();
 
 
@@ -225,6 +226,37 @@ export const useStudyContent = () => {
         ));
     };
 
+    const handleSaveSourceContent = (source: SavedSourceContent) => {
+        setSavedSourceContents(prev => {
+            const now = new Date().toISOString();
+            const existingByNameAndText = prev.find(
+                (s: SavedSourceContent) => s.id !== source.id && s.name === source.name && s.text === source.text
+            );
+            const targetId = existingByNameAndText ? existingByNameAndText.id : source.id;
+            const merged: SavedSourceContent = {
+                ...source,
+                id: targetId,
+                savedAt: existingByNameAndText?.savedAt || source.savedAt || now,
+                updatedAt: now,
+            };
+            const filtered = prev.filter((s: SavedSourceContent) => s.id !== targetId);
+            return [merged, ...filtered].slice(0, 100);
+        });
+    };
+
+    const handleDeleteSourceContent = (id: string) => {
+        setSavedSourceContents(prev => prev.filter((s: SavedSourceContent) => s.id !== id));
+    };
+
+    const handleRenameSourceContent = (id: string, newName: string) => {
+        const trimmed = newName.trim();
+        if (!trimmed) return;
+        const now = new Date().toISOString();
+        setSavedSourceContents(prev => prev.map((s: SavedSourceContent) =>
+            s.id === id ? { ...s, name: trimmed, updatedAt: now } : s
+        ));
+    };
+
     return {
         currentLesson,
         setCurrentLesson,
@@ -237,17 +269,25 @@ export const useStudyContent = () => {
         librarySuggestions,
         setLibrarySuggestions,
         savedConvSessions,
+        setSavedConvSessions,
         handleSaveConvSession,
         handleDeleteConvSession,
         handleRenameConvSession,
         savedVocabLists,
+        setSavedVocabLists,
         handleSaveVocabList,
         handleDeleteVocabList,
         handleRenameVocabList,
         savedShadowingSessions,
+        setSavedShadowingSessions,
         handleSaveShadowingSession,
         handleDeleteShadowingSession,
         handleRenameShadowingSession,
+        savedSourceContents,
+        setSavedSourceContents,
+        handleSaveSourceContent,
+        handleDeleteSourceContent,
+        handleRenameSourceContent,
         handleLessonGenerated,
         handleCurriculumGenerated,
         handleSaveLesson,

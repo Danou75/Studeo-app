@@ -559,3 +559,91 @@ describe('usePronunciationCoach — validation de la source importée (C12)', ()
         expect(result.current.generationError?.code).toBe('SOURCE_TOO_SHORT');
     });
 });
+
+// ---------------------------------------------------------------------------
+// Modif 3 — skipChallenge, sessionResults, récap & repeatWeakest
+// ---------------------------------------------------------------------------
+
+describe('usePronunciationCoach — récap, skip et répétition des plus faibles', () => {
+    it('enregistre sessionResults, remplace le score en cas de répétition, et passe à sessionFinished en fin de session', async () => {
+        const { result } = renderCoach();
+
+        await act(async () => {
+            await result.current.generateFromSource(
+                'as-is',
+                sourcePayload({ text: 'Bonjour le monde. Comment ça va.' })
+            );
+        });
+
+        expect(result.current.pronunciationChallenges).toHaveLength(2);
+        expect(result.current.sessionFinished).toBe(false);
+
+        // 1ère tentative faible sur index 0, puis répétition réussie → doit remplacer
+        act(() => {
+            result.current.verifyPronunciation('xyz');
+        });
+        expect(result.current.sessionResults[0].score).toBeLessThan(70);
+
+        act(() => {
+            result.current.verifyPronunciation('Bonjour le monde');
+        });
+        expect(result.current.sessionResults).toHaveLength(1);
+        expect(result.current.sessionResults[0].score).toBeGreaterThanOrEqual(90);
+
+        // Passer à la phrase suivante et la passer (skip)
+        act(() => {
+            result.current.nextChallenge();
+        });
+        expect(result.current.currentChallengeIndex).toBe(1);
+
+        act(() => {
+            result.current.skipChallenge();
+        });
+        expect(result.current.sessionFinished).toBe(true);
+        expect(result.current.pronunciationChallenges).toHaveLength(2);
+        expect(result.current.sessionResults[1]).toEqual({
+            index: 1,
+            text: 'Comment ça va.',
+            score: null,
+            skipped: true,
+        });
+    });
+
+    it('repeatWeakest relance uniquement les phrases avec un score < 70', async () => {
+        const { result } = renderCoach();
+
+        await act(async () => {
+            await result.current.generateFromSource(
+                'as-is',
+                sourcePayload({ text: 'Première phrase. Deuxième phrase.' })
+            );
+        });
+
+        // Index 0 : bon score
+        act(() => {
+            result.current.verifyPronunciation('Première phrase');
+        });
+        act(() => {
+            result.current.nextChallenge();
+        });
+
+        // Index 1 : mauvais score
+        act(() => {
+            result.current.verifyPronunciation('rien à voir');
+        });
+        act(() => {
+            result.current.nextChallenge();
+        });
+
+        expect(result.current.sessionFinished).toBe(true);
+
+        act(() => {
+            result.current.repeatWeakest();
+        });
+
+        expect(result.current.sessionFinished).toBe(false);
+        expect(result.current.currentChallengeIndex).toBe(0);
+        expect(result.current.pronunciationChallenges).toHaveLength(1);
+        expect(result.current.pronunciationChallenges[0].text).toBe('Deuxième phrase.');
+    });
+});

@@ -12,6 +12,7 @@ import { executeAIRequest, ChatMessage, resolveConfig, AIRequestError } from '..
 import { PRONUNCIATION_COACH_PROMPT } from '../../../constants/tutorPrompts';
 import { toUserFacingError, classifyAIError, sanitizeTechnicalDetails, UserFacingError, AIErrorCode } from '../../../services/aiErrorMessages';
 import type { SourcePayload } from '../../language-lab/hooks/usePronunciationSource';
+import type { PronunciationSessionResult } from '../../language-lab/PronunciationRecap';
 
 interface UsePronunciationCoachProps {
     activeLang: string;
@@ -29,6 +30,8 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
     const [dialogueLevel, setDialogueLevel] = useState<'beginner' | 'intermediate' | 'advanced'>('intermediate');
     const [showTopicInput, setShowTopicInput] = useState(false);
     const [generationError, setGenerationError] = useState<UserFacingError | null>(null);
+    const [sessionResults, setSessionResults] = useState<PronunciationSessionResult[]>([]);
+    const [sessionFinished, setSessionFinished] = useState(false);
 
     const clearGenerationError = () => setGenerationError(null);
 
@@ -107,6 +110,8 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
     const generatePronunciationChallenges = async (mode: 'challenges' | 'dialogue' = 'challenges') => {
         setIsGeneratingChallenges(true);
         setPronunciationChallenges([]);
+        setSessionResults([]);
+        setSessionFinished(false);
         setGenerationError(null);
         lastGenerationRequest.current = { kind: mode, mode };
 
@@ -199,6 +204,8 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
     const generateFromSource = async (mode: 'native' | 'ai' | 'as-is', payload: SourcePayload) => {
         setIsGeneratingChallenges(true);
         setPronunciationChallenges([]);
+        setSessionResults([]);
+        setSessionFinished(false);
         setPronunciationType('challenges');
         setCurrentChallengeIndex(0);
         setPronunciationResult(null);
@@ -335,6 +342,13 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
         }
     };
 
+    const upsertSessionResult = (entry: PronunciationSessionResult) => {
+        setSessionResults(prev => {
+            const filtered = prev.filter(r => r.index !== entry.index);
+            return [...filtered, entry].sort((a, b) => a.index - b.index);
+        });
+    };
+
     const verifyPronunciation = (transcript: string) => {
         if (!pronunciationChallenges[currentChallengeIndex]) return;
         const target = pronunciationChallenges[currentChallengeIndex].text;
@@ -348,10 +362,67 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
         else feedback = "Essaie encore. 🎧";
         
         setPronunciationResult({ score, feedback });
+        upsertSessionResult({
+            index: currentChallengeIndex,
+            text: target,
+            score,
+            skipped: false,
+        });
+    };
+
+    const nextChallenge = () => {
+        setPronunciationResult(null);
+        if (currentChallengeIndex < pronunciationChallenges.length - 1) {
+            setCurrentChallengeIndex(prev => (prev as number) + 1);
+        } else {
+            setSessionFinished(true);
+        }
+    };
+
+    const skipChallenge = () => {
+        const current = pronunciationChallenges[currentChallengeIndex];
+        if (!current) return;
+        upsertSessionResult({
+            index: currentChallengeIndex,
+            text: current.text,
+            score: null,
+            skipped: true,
+        });
+        nextChallenge();
+    };
+
+    const repeatWeakest = () => {
+        const weakIndices = new Set(
+            sessionResults
+                .filter(r => !r.skipped && r.score !== null && r.score < 70)
+                .sort((a, b) => (a.score ?? 100) - (b.score ?? 100))
+                .slice(0, 5)
+                .map(r => r.index)
+        );
+        const weakChallenges = pronunciationChallenges.filter((_, idx) => weakIndices.has(idx));
+        if (weakChallenges.length === 0) return;
+
+        setPronunciationChallenges(weakChallenges);
+        setPronunciationType('challenges');
+        setCurrentChallengeIndex(0);
+        setPronunciationResult(null);
+        setSessionResults([]);
+        setSessionFinished(false);
+    };
+
+    const restartSession = () => {
+        setCurrentChallengeIndex(0);
+        setPronunciationResult(null);
+        setSessionResults([]);
+        setSessionFinished(false);
     };
 
     const quitPronunciation = () => {
         setPronunciationChallenges([]);
+        setCurrentChallengeIndex(0);
+        setPronunciationResult(null);
+        setSessionResults([]);
+        setSessionFinished(false);
     };
 
     return {
@@ -365,6 +436,8 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
         setCurrentChallengeIndex,
         pronunciationResult,
         setPronunciationResult,
+        sessionResults,
+        sessionFinished,
         isGeneratingChallenges,
         dialogueTopic,
         setDialogueTopic,
@@ -375,6 +448,10 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
         generatePronunciationChallenges,
         generateFromSource,
         verifyPronunciation,
+        nextChallenge,
+        skipChallenge,
+        repeatWeakest,
+        restartSession,
         quitPronunciation,
         lastGenerationRequest,
         retryLastGeneration,

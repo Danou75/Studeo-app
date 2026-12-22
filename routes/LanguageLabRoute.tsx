@@ -7,7 +7,7 @@ import { useAppCoordinator } from '../hooks/useAppCoordinator';
 import { useAIConfig } from '../contexts/AIConfigContext';
 import { useTutorStore } from '../stores/useTutorStore';
 import { TUTORS } from '../constants';
-import { ConversationSession, SavedVocabList, SavedShadowingSession } from '../types';
+import { ConversationSession, SavedVocabList, SavedShadowingSession, SavedSourceContent } from '../types';
 
 const LanguageLabScreen = lazy(() =>
     import('../components/LanguageLabScreen').then(m => ({ default: m.LanguageLabScreen }))
@@ -25,16 +25,20 @@ export default function LanguageLabRoute() {
         vocabLabCache,   setVocabLabCache,
     } = useUIStore();
 
-    // ── État transitoire passé via navigate('/language-lab', { state: { session | vocab } })
+    // ── État transitoire passé via navigate('/language-lab', { state: { session | vocab | shadowingSession | sourceContent } })
     const routeState = location.state as {
         session?: ConversationSession;
         vocab?:   SavedVocabList;
         shadowingSession?: SavedShadowingSession;
+        sourceContent?: SavedSourceContent;
+        labMode?: 'pronunciation' | 'shadowing';
     } | null;
 
     const initialSession          = routeState?.session;
     const initialVocabList        = routeState?.vocab;
     const initialShadowingSession = routeState?.shadowingSession;
+    const initialSourceContent    = routeState?.sourceContent;
+    const initialLabMode          = routeState?.labMode;
 
     // ── Résolution du tuteur : priorité à la session enregistrée
     const resolvedTutor = React.useMemo(() => {
@@ -89,6 +93,10 @@ export default function LanguageLabRoute() {
                 }}
                 onSaveShadowingSession={coordinator.handleSaveShadowingSession}
                 initialShadowingSession={initialShadowingSession}
+                savedSourceContents={coordinator.savedSourceContents}
+                onSaveSourceContent={coordinator.handleSaveSourceContent}
+                initialSourceContent={initialSourceContent}
+                initialLabMode={initialLabMode}
             />
         </Suspense>
     );

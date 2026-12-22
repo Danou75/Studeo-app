@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { get, set, del } from 'idb-keyval';
-import { Lesson, StudyProgram, ConversationSession, SavedVocabList, SavedShadowingSession } from '../types';
+import { Lesson, StudyProgram, ConversationSession, SavedVocabList, SavedShadowingSession, SavedSourceContent } from '../types';
 
 const idbStorage = {
   getItem: async (name: string): Promise<string | null> => {
@@ -18,6 +18,7 @@ const idbStorage = {
 interface StudyContentState {
     // Transient
     currentLesson: Lesson | null;
+    _hasHydrated: boolean;
 
     // Persisted
     savedLessons: Lesson[];
@@ -27,9 +28,11 @@ interface StudyContentState {
     savedConvSessions: ConversationSession[];
     savedVocabLists: SavedVocabList[];
     savedShadowingSessions: SavedShadowingSession[];
+    savedSourceContents: SavedSourceContent[];
 
     // Actions
     setCurrentLesson: (lesson: Lesson | null) => void;
+    setHasHydrated: (hydrated: boolean) => void;
     setSavedLessons: (updater: Lesson[] | ((prev: Lesson[]) => Lesson[])) => void;
     setStudyPrograms: (updater: StudyProgram[] | ((prev: StudyProgram[]) => StudyProgram[])) => void;
     setCurriculumSuggestions: (updater: any[] | ((prev: any[]) => any[])) => void;
@@ -37,12 +40,14 @@ interface StudyContentState {
     setSavedConvSessions: (updater: ConversationSession[] | ((prev: ConversationSession[]) => ConversationSession[])) => void;
     setSavedVocabLists: (updater: SavedVocabList[] | ((prev: SavedVocabList[]) => SavedVocabList[])) => void;
     setSavedShadowingSessions: (updater: SavedShadowingSession[] | ((prev: SavedShadowingSession[]) => SavedShadowingSession[])) => void;
+    setSavedSourceContents: (updater: SavedSourceContent[] | ((prev: SavedSourceContent[]) => SavedSourceContent[])) => void;
 }
 
 export const useStudyContentStore = create<StudyContentState>()(
     persist(
         (setState) => ({
             currentLesson: null,
+            _hasHydrated: false,
             savedLessons: [],
             studyPrograms: [],
             curriculumSuggestions: [],
@@ -50,8 +55,10 @@ export const useStudyContentStore = create<StudyContentState>()(
             savedConvSessions: [],
             savedVocabLists: [],
             savedShadowingSessions: [],
+            savedSourceContents: [],
 
             setCurrentLesson: (lesson) => setState({ currentLesson: lesson }),
+            setHasHydrated: (hydrated) => setState({ _hasHydrated: hydrated }),
 
             setSavedLessons: (updater) => setState((state) => ({
                 savedLessons: typeof updater === 'function' ? updater(state.savedLessons) : updater,
@@ -80,6 +87,10 @@ export const useStudyContentStore = create<StudyContentState>()(
             setSavedShadowingSessions: (updater) => setState((state) => ({
                 savedShadowingSessions: typeof updater === 'function' ? updater(state.savedShadowingSessions) : updater,
             })),
+
+            setSavedSourceContents: (updater) => setState((state) => ({
+                savedSourceContents: typeof updater === 'function' ? updater(state.savedSourceContents) : updater,
+            })),
         }),
         {
             name: 'studeo-study-content-storage',
@@ -92,7 +103,11 @@ export const useStudyContentStore = create<StudyContentState>()(
                 savedConvSessions: state.savedConvSessions,
                 savedVocabLists: state.savedVocabLists,
                 savedShadowingSessions: state.savedShadowingSessions,
+                savedSourceContents: state.savedSourceContents,
             }),
+            onRehydrateStorage: () => (state) => {
+                state?.setHasHydrated(true);
+            },
         }
     )
 );

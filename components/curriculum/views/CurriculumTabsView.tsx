@@ -1,5 +1,5 @@
 import React from 'react';
-import { StudyProgram, ConversationSession, SavedVocabList, SavedShadowingSession } from '../../../types';
+import { StudyProgram, ConversationSession, SavedVocabList, SavedShadowingSession, SavedSourceContent } from '../../../types';
 import { Lesson } from '../../../types';
 import { TUTORS } from '../../../constants';
 import { useTranslation } from '../../../contexts/LanguageContext';
@@ -7,13 +7,14 @@ import { useConfirmation } from '../../../contexts/ConfirmationContext';
 
 interface CurriculumTabsViewProps {
     viewMode: 'grid' | 'list';
-    activeTab: 'programs' | 'lessons' | 'conversations' | 'vocabulary' | 'shadowing';
-    setActiveTab: (tab: 'programs' | 'lessons' | 'conversations' | 'vocabulary' | 'shadowing') => void;
+    activeTab: 'programs' | 'lessons' | 'conversations' | 'vocabulary' | 'shadowing' | 'sources';
+    setActiveTab: (tab: 'programs' | 'lessons' | 'conversations' | 'vocabulary' | 'shadowing' | 'sources') => void;
     programs: StudyProgram[];
     lessons: Lesson[];
     savedConvSessions: ConversationSession[];
     savedVocabLists: SavedVocabList[];
     savedShadowingSessions: SavedShadowingSession[];
+    savedSourceContents?: SavedSourceContent[];
     onSelectProgram: (program: StudyProgram) => void;
     onSelectLesson: (lesson: Lesson, source?: 'curriculum' | 'generator') => void;
     onDeleteProgram: (id: string) => void;
@@ -21,11 +22,14 @@ interface CurriculumTabsViewProps {
     onDeleteConvSession?: (id: string) => void;
     onDeleteVocabList?: (id: string) => void;
     onDeleteShadowingSession?: (id: string) => void;
+    onDeleteSourceContent?: (id: string) => void;
     onResumeConvSession?: (session: ConversationSession) => void;
     onOpenVocabInLab?: (vocab: SavedVocabList) => void;
     onOpenShadowingInLab?: (session: SavedShadowingSession) => void;
+    onOpenSourceInPronunciation?: (source: SavedSourceContent) => void;
+    onOpenSourceInShadowing?: (source: SavedSourceContent) => void;
     setSelectedVocab: (vocab: SavedVocabList | null) => void;
-    openRenameModal: (type: 'program' | 'lesson' | 'conversation' | 'vocab' | 'shadowing', id: string, currentTitle: string) => void;
+    openRenameModal: (type: 'program' | 'lesson' | 'conversation' | 'vocab' | 'shadowing' | 'source', id: string, currentTitle: string) => void;
 }
 
 export const CurriculumTabsView: React.FC<CurriculumTabsViewProps> = ({
@@ -37,6 +41,7 @@ export const CurriculumTabsView: React.FC<CurriculumTabsViewProps> = ({
     savedConvSessions,
     savedVocabLists,
     savedShadowingSessions,
+    savedSourceContents = [],
     onSelectProgram,
     onSelectLesson,
     onDeleteProgram,
@@ -44,9 +49,12 @@ export const CurriculumTabsView: React.FC<CurriculumTabsViewProps> = ({
     onDeleteConvSession,
     onDeleteVocabList,
     onDeleteShadowingSession,
+    onDeleteSourceContent,
     onResumeConvSession,
     onOpenVocabInLab,
     onOpenShadowingInLab,
+    onOpenSourceInPronunciation,
+    onOpenSourceInShadowing,
     setSelectedVocab,
     openRenameModal
 }) => {
@@ -99,6 +107,13 @@ export const CurriculumTabsView: React.FC<CurriculumTabsViewProps> = ({
                 >
                     <i className="fas fa-microphone mr-2" /> Shadowing ({filteredShadowingSessions.length})
                     {activeTab === 'shadowing' && <div className="absolute bottom-0 left-0 w-full h-1 bg-primary rounded-t-full" />}
+                </button>
+                <button
+                    onClick={() => setActiveTab('sources')}
+                    className={`pb-4 px-2 text-sm font-black uppercase tracking-widest transition-all relative whitespace-nowrap ${activeTab === 'sources' ? 'text-primary' : 'text-text-muted hover:text-text'}`}
+                >
+                    <i className="fas fa-file-import mr-2" /> Sources ({savedSourceContents.length})
+                    {activeTab === 'sources' && <div className="absolute bottom-0 left-0 w-full h-1 bg-primary rounded-t-full" />}
                 </button>
             </div>
 
@@ -631,6 +646,114 @@ export const CurriculumTabsView: React.FC<CurriculumTabsViewProps> = ({
                                             )}
                                         </div>
                                     )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                )
+            )}
+
+            {activeTab === 'sources' && (
+                savedSourceContents.length === 0 ? (
+                    <div className="flex-1 flex flex-col items-center justify-center text-center opacity-70 border-2 border-dashed border-border rounded-xl p-12">
+                        <div className="bg-background-secondary p-6 rounded-full mb-4">
+                            <i className="fas fa-file-import text-6xl text-text-muted" />
+                        </div>
+                        <h2 className="text-xl font-bold mb-2">Aucune source sauvegardée</h2>
+                        <p className="max-w-md mx-auto">
+                            Importez un fichier .md, un transcript ou un JSON dans le Coach de prononciation ou le Shadowing, puis cliquez sur « Sauvegarder cette source ».
+                        </p>
+                    </div>
+                ) : (
+                    <div className={viewMode === 'list' ? 'flex flex-col gap-3' : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'}>
+                        {savedSourceContents.map((src) => {
+                            const savedDate = new Date(src.savedAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+                            const kindIcon = src.kind === 'md' ? '📄' : src.kind === 'transcript' ? '📋' : '🔧';
+                            const kindLabel = src.kind === 'md' ? 'Fichier .md' : src.kind === 'transcript' ? 'Transcript' : 'JSON';
+
+                            return (
+                                <div
+                                    key={src.id}
+                                    onClick={() => onOpenSourceInPronunciation?.(src)}
+                                    className={`bg-background border border-border rounded-2xl transition-all cursor-pointer group flex overflow-hidden relative ${
+                                        viewMode === 'grid'
+                                            ? 'flex-col shadow-lg hover:shadow-xl hover:border-primary'
+                                            : 'items-center justify-between p-4 shadow-sm hover:shadow-md hover:border-primary gap-4'
+                                    }`}
+                                >
+                                    <div className={viewMode === 'grid'
+                                        ? 'absolute top-2 right-2 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity z-20'
+                                        : 'flex gap-2 order-last'
+                                    }>
+                                        <button
+                                            onClick={(e) => { e.stopPropagation(); openRenameModal('source', src.id, src.name); }}
+                                            className="w-8 h-8 flex items-center justify-center rounded-lg bg-background-secondary text-text-muted hover:text-primary shadow-sm border border-border transition-colors"
+                                            title="Renommer"
+                                        >
+                                            <i className="fas fa-edit text-xs" />
+                                        </button>
+                                        {onDeleteSourceContent && (
+                                            <button
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    showConfirmation({
+                                                        title: 'Supprimer la source',
+                                                        message: `Supprimer définitivement "${src.name}" ?`,
+                                                        confirmText: 'Supprimer',
+                                                        variant: 'danger',
+                                                        onConfirm: () => onDeleteSourceContent(src.id),
+                                                    });
+                                                }}
+                                                className="w-8 h-8 flex items-center justify-center rounded-lg bg-background-secondary text-text-muted hover:text-red-500 hover:bg-red-50 transition-colors border border-border"
+                                                title="Supprimer"
+                                            >
+                                                <i className="fas fa-trash-alt text-xs" />
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    <div className={`flex items-center justify-center shrink-0 ${
+                                        viewMode === 'grid' ? 'p-6 pb-0' : 'w-14 h-14 bg-primary/10 dark:bg-primary/20 rounded-xl'
+                                    }`}>
+                                        <div className={`${viewMode === 'grid' ? 'text-4xl bg-primary/10 dark:bg-primary/20 w-16 h-16' : 'text-3xl'} flex items-center justify-center rounded-2xl group-hover:scale-110 transition-transform`}>
+                                            {kindIcon}
+                                        </div>
+                                    </div>
+
+                                    <div className={`flex-1 min-w-0 ${viewMode === 'grid' ? 'p-6' : 'px-2'}`}>
+                                        <h3 className={`font-bold group-hover:text-primary transition-colors truncate ${viewMode === 'grid' ? 'text-base mb-1' : 'text-base'}`}>
+                                            {src.name}
+                                        </h3>
+                                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                            <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded-lg bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300">
+                                                {kindLabel}
+                                            </span>
+                                            <span className="text-[10px] text-text-muted">
+                                                {src.charCount} car.
+                                                {src.language ? ` · ${src.language.toUpperCase()}` : ''}
+                                            </span>
+                                            <span className="text-[10px] text-text-muted">· {savedDate}</span>
+                                        </div>
+                                    </div>
+
+                                    <div className={viewMode === 'grid' ? 'flex border-t border-border' : 'flex gap-2'}>
+                                        {onOpenSourceInPronunciation && (
+                                            <button
+                                                onClick={(e) => { e.stopPropagation(); onOpenSourceInPronunciation(src); }}
+                                                className={`${viewMode === 'grid' ? 'flex-1 p-3' : 'px-3 py-2 rounded-lg'} bg-primary hover:bg-primary/90 text-white text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5`}
+                                            >
+                                                <i className="fas fa-microphone" /> S'entraîner
+                                            </button>
+                                        )}
+                                        {onOpenSourceInShadowing && (
+                                            <button
+                                                onClick={(e) => { e.stopPropagation(); onOpenSourceInShadowing(src); }}
+                                                className={`${viewMode === 'grid' ? 'flex-1 p-3' : 'px-3 py-2 rounded-lg'} bg-background-secondary hover:bg-primary/10 text-text text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5`}
+                                            >
+                                                <i className="fas fa-headphones" /> Shadowing
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
                             );
                         })}

@@ -238,6 +238,8 @@ export function cleanTranscript(raw: string): string {
 // Découpage en phrases sans lookbehind (D10, R12, R13)
 // ---------------------------------------------------------------------------
 
+export const MAX_SOURCE_PHRASES = 75;
+
 const SENTENCE_SPLIT = /[^.!?…\n]+[.!?…]*/g;
 
 export function splitIntoSentences(text: string): string[] {
@@ -246,12 +248,12 @@ export function splitIntoSentences(text: string): string[] {
 
 export interface SplitSentencesResult {
     phrases: string[];
-    ignored: number; // trop courtes, trop longues, doublons ou au-delà du plafond de 50
+    ignored: number; // trop courtes, trop longues, doublons ou au-delà du plafond MAX_SOURCE_PHRASES
 }
 
 /**
  * Découpage détaillé (R13) : renvoie les phrases retenues et le nombre de
- * phrases ignorées (longueur hors 3–200, doublons, plafond de 50).
+ * phrases ignorées (longueur hors 3–200, doublons, plafond MAX_SOURCE_PHRASES).
  * Sans lookbehind (D10).
  */
 export function splitIntoSentencesDetailed(text: string): SplitSentencesResult {
@@ -267,7 +269,7 @@ export function splitIntoSentencesDetailed(text: string): SplitSentencesResult {
         }
     }
 
-    const phrases = unique.slice(0, 50);
+    const phrases = unique.slice(0, MAX_SOURCE_PHRASES);
     const ignored = candidates.length - phrases.length;
     return { phrases, ignored };
 }

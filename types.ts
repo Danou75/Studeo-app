@@ -492,3 +492,18 @@ export interface SavedShadowingSession {
   /** 'theme' | 'file' | 'transcript' | 'json' — trace the origin of the session content */
   sourceMode?: string;
 }
+
+export interface SavedSourceContent {
+  id: string;
+  name: string;
+  kind: 'md' | 'transcript' | 'json';
+  text: string;
+  json?: unknown;
+  jsonKind?: string;
+  charCount: number;
+  language?: string;
+  origin: 'pronunciation' | 'shadowing';
+  tutorId?: string;
+  savedAt: string;
+  updatedAt?: string;
+}

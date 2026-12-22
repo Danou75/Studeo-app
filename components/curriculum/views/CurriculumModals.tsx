@@ -11,7 +11,7 @@ interface CurriculumModalsProps {
     // Rename Modal
     isRenameModalOpen: boolean;
     setIsRenameModalOpen: (isOpen: boolean) => void;
-    renameType: 'program' | 'lesson' | 'conversation' | 'vocab' | 'shadowing';
+    renameType: 'program' | 'lesson' | 'conversation' | 'vocab' | 'shadowing' | 'source';
     newTitle: string;
     setNewTitle: (title: string) => void;
     onConfirmRename: () => void;

@@ -6,7 +6,7 @@ import { RecordingsPlayAllButton } from './language-lab/RecordingsPlayAllButton'
 import { parseMdContent, detectJsonKind, jsonToContextText, buildJsonPreview, JsonKind } from './language-lab/sourceImportUtils';
 import { useToast } from '../contexts/ToastContext';
 import { useTTS } from '../hooks/useTTS';
-import { Tutor, SavedShadowingSession } from '../types';
+import { Tutor, SavedShadowingSession, SavedSourceContent } from '../types';
 
 // ---------------------------------------------------------------------------
 // Thèmes Shadowing
@@ -68,13 +68,23 @@ interface ShadowingLabTabProps {
     onSaveSession?: (session: SavedShadowingSession) => void;
     /** Quand on arrive depuis Mes Leçons: pré-charge la session */
     initialSession?: SavedShadowingSession;
+    onSaveSourceContent?: (source: SavedSourceContent) => void;
+    initialSourceContent?: SavedSourceContent;
 }
 
 // ---------------------------------------------------------------------------
 // Main Component
 // ---------------------------------------------------------------------------
 
-export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({ config, activeLang, tutor, onSaveSession, initialSession }) => {
+export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
+    config,
+    activeLang,
+    tutor,
+    onSaveSession,
+    initialSession,
+    onSaveSourceContent,
+    initialSourceContent,
+}) => {
     // ── TTS ──────────────────────────────────────────────────────────────────
     const { availableVoices, selectedVoice, setSelectedVoice } = useTTS(activeLang, tutor?.id);
     const [showVoicePanel, setShowVoicePanel] = useState(false);
@@ -105,6 +115,34 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({ config, active
     const [jsonKind, setJsonKind]         = useState<JsonKind | null>(null);
     const [jsonPreview, setJsonPreview]   = useState<string[]>([]);
     const jsonFileInputRef = useRef<HTMLInputElement>(null);
+    const [sourceSaved, setSourceSaved]   = useState(false);
+
+    // Pré-chargement d'une source sauvegardée depuis Mes Leçons & Programmes (D11)
+    useEffect(() => {
+        if (!initialSourceContent) return;
+        setSourceSaved(false);
+        if (initialSourceContent.kind === 'md') {
+            setContentMode('file');
+            setFileName(initialSourceContent.name);
+            setFileContent(initialSourceContent.text);
+            setFilePreview(initialSourceContent.text.slice(0, 300) + (initialSourceContent.text.length > 300 ? '…' : ''));
+        } else if (initialSourceContent.kind === 'transcript') {
+            setContentMode('transcript');
+            setTranscriptContent(initialSourceContent.text);
+        } else if (initialSourceContent.kind === 'json') {
+            setContentMode('json');
+            const data = initialSourceContent.json ?? {};
+            const kind = detectJsonKind(data);
+            setJsonData(data);
+            setJsonFileName(initialSourceContent.name);
+            setJsonKind(kind);
+            setJsonPreview(buildJsonPreview(data, kind).items);
+        }
+    }, [initialSourceContent?.id]);
+
+    useEffect(() => {
+        setSourceSaved(false);
+    }, [contentMode, fileContent, transcriptContent, jsonData]);
 
     // ── Session recordings ───────────────────────────────────────────────────
     const [sessionRecordings, setSessionRecordings] = useState<Record<string, string>>({});
@@ -526,6 +564,51 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({ config, active
                         </div>
                     )}
                 </div>
+
+                {/* Sauvegarder cette source (D10) */}
+                {onSaveSourceContent && contentMode !== 'theme' && canLaunch && (
+                    <button
+                        disabled={sourceSaved}
+                        onClick={() => {
+                            const now = new Date().toISOString();
+                            const text = contentMode === 'file'
+                                ? fileContent
+                                : contentMode === 'transcript'
+                                    ? transcriptContent
+                                    : jsonToContextText(jsonData, jsonKind || 'generic');
+                            const name = contentMode === 'file'
+                                ? (fileName || 'Fichier .md')
+                                : contentMode === 'transcript'
+                                    ? `Transcript du ${new Date().toLocaleDateString('fr-FR')}`
+                                    : (jsonFileName || 'Source JSON');
+                            onSaveSourceContent({
+                                id: uuidv4(),
+                                name,
+                                kind: contentMode === 'file' ? 'md' : contentMode === 'transcript' ? 'transcript' : 'json',
+                                text,
+                                json: contentMode === 'json' ? jsonData : undefined,
+                                jsonKind: contentMode === 'json' ? (jsonKind || undefined) : undefined,
+                                charCount: text.length,
+                                language: activeLang,
+                                origin: 'shadowing',
+                                tutorId: tutor?.id,
+                                savedAt: now,
+                                updatedAt: now,
+                            });
+                            setSourceSaved(true);
+                            showToast('Source sauvegardée dans Mes Leçons !', 'success');
+                        }}
+                        className={`w-full py-2.5 rounded-xl font-bold text-xs border transition-all flex items-center justify-center gap-2 ${
+                            sourceSaved
+                                ? 'border-emerald-500 text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20 cursor-default'
+                                : 'border-primary/40 text-primary hover:bg-primary/10'
+                        }`}
+                    >
+                        {sourceSaved
+                            ? <><i className="fas fa-check" /> Source sauvegardée !</>
+                            : <><i className="fas fa-bookmark" /> Sauvegarder cette source</>}
+                    </button>
+                )}
 
                 {/* CTA */}
                 <button onClick={handleLaunch} disabled={shadow.isGenerating || !canLaunch}

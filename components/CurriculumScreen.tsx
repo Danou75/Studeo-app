@@ -1,5 +1,5 @@
 import React from 'react';
-import { StudyProgram, StudyModule, ConversationSession, SavedVocabList, Lesson, SavedShadowingSession } from '../types';
+import { StudyProgram, StudyModule, ConversationSession, SavedVocabList, Lesson, SavedShadowingSession, SavedSourceContent } from '../types';
 import { useStudyContentStore } from '../stores/useStudyContentStore';
 import { useCurriculum } from './curriculum/hooks/useCurriculum';
 import { CurriculumHeader } from './curriculum/views/CurriculumHeader';
@@ -33,6 +33,10 @@ interface CurriculumScreenProps {
     onDeleteShadowingSession?: (id: string) => void;
     onRenameShadowingSession?: (id: string, newTheme: string) => void;
     onOpenShadowingInLab?: (session: SavedShadowingSession) => void;
+    onDeleteSourceContent?: (id: string) => void;
+    onRenameSourceContent?: (id: string, newName: string) => void;
+    onOpenSourceInPronunciation?: (source: SavedSourceContent) => void;
+    onOpenSourceInShadowing?: (source: SavedSourceContent) => void;
     onNavigateToSettings?: () => void;
 }
 
@@ -44,6 +48,7 @@ export const CurriculumScreen: React.FC<CurriculumScreenProps> = (props) => {
     const savedConvSessions = useStudyContentStore(s => s.savedConvSessions);
     const savedVocabLists = useStudyContentStore(s => s.savedVocabLists);
     const savedShadowingSessions = useStudyContentStore(s => s.savedShadowingSessions);
+    const savedSourceContents = useStudyContentStore(s => s.savedSourceContents);
     const { showHeader, toggleHeader } = useCollapsibleHeader();
 
     const curriculum = useCurriculum({
@@ -52,6 +57,7 @@ export const CurriculumScreen: React.FC<CurriculumScreenProps> = (props) => {
         savedConvSessions: savedConvSessions || [],
         savedVocabLists: savedVocabLists || [],
         savedShadowingSessions: savedShadowingSessions || [],
+        savedSourceContents: savedSourceContents || [],
         customSuggestions,
         setCustomSuggestions,
         onGenerateContent: props.onGenerateContent,
@@ -69,6 +75,7 @@ export const CurriculumScreen: React.FC<CurriculumScreenProps> = (props) => {
         filteredSavedConvSessions,
         filteredSavedVocabLists,
         filteredSavedShadowingSessions,
+        filteredSavedSourceContents,
         setSelectedVocab,
         selectedVocab,
     } = curriculum;
@@ -83,6 +90,8 @@ export const CurriculumScreen: React.FC<CurriculumScreenProps> = (props) => {
             props.onRenameVocabList?.(curriculum.renameItemId!, curriculum.newTitle);
         } else if (curriculum.renameType === 'shadowing') {
             props.onRenameShadowingSession?.(curriculum.renameItemId!, curriculum.newTitle);
+        } else if (curriculum.renameType === 'source') {
+            props.onRenameSourceContent?.(curriculum.renameItemId!, curriculum.newTitle);
         }
         curriculum.setIsRenameModalOpen(false);
     };
@@ -147,6 +156,7 @@ export const CurriculumScreen: React.FC<CurriculumScreenProps> = (props) => {
                     savedConvSessions={filteredSavedConvSessions}
                     savedVocabLists={filteredSavedVocabLists}
                     savedShadowingSessions={filteredSavedShadowingSessions}
+                    savedSourceContents={filteredSavedSourceContents}
                     onSelectProgram={curriculum.setSelectedProgram}
                     onSelectLesson={props.onSelectLesson}
                     onDeleteProgram={props.onDeleteProgram}
@@ -154,14 +164,17 @@ export const CurriculumScreen: React.FC<CurriculumScreenProps> = (props) => {
                     onDeleteConvSession={props.onDeleteConvSession}
                     onDeleteVocabList={props.onDeleteVocabList}
                     onDeleteShadowingSession={props.onDeleteShadowingSession}
+                    onDeleteSourceContent={props.onDeleteSourceContent}
                     onResumeConvSession={props.onResumeConvSession}
                     onOpenVocabInLab={props.onOpenVocabInLab}
                     onOpenShadowingInLab={props.onOpenShadowingInLab}
+                    onOpenSourceInPronunciation={props.onOpenSourceInPronunciation}
+                    onOpenSourceInShadowing={props.onOpenSourceInShadowing}
                     setSelectedVocab={setSelectedVocab}
                     openRenameModal={curriculum.openRenameModal}
                 />
 
-                {curriculum.activeTab !== 'conversations' && curriculum.activeTab !== 'vocabulary' && curriculum.activeTab !== 'shadowing' && (
+                {curriculum.activeTab !== 'conversations' && curriculum.activeTab !== 'vocabulary' && curriculum.activeTab !== 'shadowing' && curriculum.activeTab !== 'sources' && (
                     <SuggestionsCatalogView
                         customSuggestions={curriculum.customSuggestions}
                         viewMode={viewMode}

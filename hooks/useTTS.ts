@@ -104,7 +104,12 @@ export const useTTS = (langCode: string = 'fr-FR', tutorId?: string | null) => {
         localStorage.setItem(storageKey, voice.name);
     }, [storageKey]);
 
-    const speak = useCallback((text: string, rate: number = 0.9, voice: SpeechSynthesisVoice | null = null) => {
+    const speak = useCallback((
+        text: string,
+        rate: number = 0.9,
+        voice: SpeechSynthesisVoice | null = null,
+        options?: { onEnd?: () => void; onError?: () => void }
+    ) => {
         window.speechSynthesis.cancel();
         
         // Clean text (remove our separators if any remaining)
@@ -145,7 +150,14 @@ export const useTTS = (langCode: string = 'fr-FR', tutorId?: string | null) => {
             utterance.voice = voiceToUse;
         }
         
-        utterance.rate = rate; 
+        utterance.rate = rate;
+
+        if (options?.onEnd) {
+            utterance.onend = () => options.onEnd?.();
+        }
+        if (options?.onError) {
+            utterance.onerror = () => options.onError?.();
+        }
 
         window.speechSynthesis.speak(utterance);
     }, [langCode, selectedVoice]);

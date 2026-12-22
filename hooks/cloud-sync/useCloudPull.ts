@@ -7,7 +7,7 @@
  *  - Gérer le mode "Force" (écrasement local)
  */
 import { User } from '@supabase/supabase-js';
-import { syncService } from '../../services/syncService';
+import { syncService, mergeByIdAndTimestamp } from '../../services/syncService';
 import { ChatService } from '../../services/chatService';
 import { INITIAL_GAMIFICATION_DATA } from '../../utils/achievements';
 import { DEFAULT_FLASHCARDS, DEFAULT_FLASHCARD_SET_NAME } from '../../constants';
@@ -183,6 +183,44 @@ export function useCloudPull(p: UseCloudPullParams) {
                 });
                 if (hasChanges || force) ChatService.saveSessions(merged);
                 if (merged.length > 0 && hasChanges) await syncService.syncChatSessions(p.user.id, merged);
+            }
+
+            // Saved Sources, Shadowing Sessions, Vocab Lists & Conversation Sessions Sync
+            // R7 / D12 : fusion par id (la plus récente gagne), jamais de remplacement du local par un cloud vide
+            const [cloudSources, cloudShadowing, cloudVocab, cloudConv] = await Promise.all([
+                syncService.getSavedSources(p.user.id),
+                syncService.getSavedShadowingSessions(p.user.id),
+                syncService.getSavedVocabLists(p.user.id),
+                syncService.getSavedConvSessions(p.user.id),
+            ]);
+
+            if (cloudSources && cloudSources.length > 0 && p.coordinator.setSavedSourceContents) {
+                p.coordinator.setSavedSourceContents((prev: any[]) =>
+                    mergeByIdAndTimestamp(prev, cloudSources, (item) =>
+                        new Date(item.updatedAt || item.savedAt || 0).getTime()
+                    )
+                );
+            }
+            if (cloudShadowing && cloudShadowing.length > 0 && p.coordinator.setSavedShadowingSessions) {
+                p.coordinator.setSavedShadowingSessions((prev: any[]) =>
+                    mergeByIdAndTimestamp(prev, cloudShadowing, (item) =>
+                        new Date(item.savedAt || 0).getTime()
+                    )
+                );
+            }
+            if (cloudVocab && cloudVocab.length > 0 && p.coordinator.setSavedVocabLists) {
+                p.coordinator.setSavedVocabLists((prev: any[]) =>
+                    mergeByIdAndTimestamp(prev, cloudVocab, (item) =>
+                        new Date(item.savedAt || 0).getTime()
+                    )
+                );
+            }
+            if (cloudConv && cloudConv.length > 0 && p.coordinator.setSavedConvSessions) {
+                p.coordinator.setSavedConvSessions((prev: any[]) =>
+                    mergeByIdAndTimestamp(prev, cloudConv, (item) =>
+                        new Date(item.lastActiveAt || item.createdAt || 0).getTime()
+                    )
+                );
             }
 
             if (!silent) {

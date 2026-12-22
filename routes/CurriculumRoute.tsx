@@ -41,6 +41,14 @@ export default function CurriculumRoute() {
                 onOpenShadowingInLab={(session) =>
                     navigate('/language-lab', { state: { shadowingSession: session } })
                 }
+                onDeleteSourceContent={coordinator.handleDeleteSourceContent}
+                onRenameSourceContent={coordinator.handleRenameSourceContent}
+                onOpenSourceInPronunciation={(sourceContent) =>
+                    navigate('/language-lab', { state: { sourceContent, labMode: 'pronunciation' } })
+                }
+                onOpenSourceInShadowing={(sourceContent) =>
+                    navigate('/language-lab', { state: { sourceContent, labMode: 'shadowing' } })
+                }
             />
         </Suspense>
     );

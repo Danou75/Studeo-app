@@ -287,9 +287,9 @@ create policy "own rows" on public.saved_source_contents
 - [x] J3. Fusion → production Vercel ; smoke test.
 
 ### K. Release Tauri
-- [ ] K1. **GO #2 (Daniel)** avant release.
-- [ ] K2. `scripts/deploy-update.sh 3.3.3` (macOS aarch64, signature `~/.tauri/studeo.key`, `releases/latest.json`).
-- [ ] K3. Ne pas poser de tag `v*` tant que `release.yml` n'est pas neutralisé.
+- [x] K1. **GO #2 (Daniel)** avant release.
+- [x] K2. `scripts/deploy-update.sh 3.3.3` (macOS aarch64, signature `~/.tauri/studeo.key`, `releases/latest.json`).
+- [x] K3. Ne pas poser de tag `v*` tant que `release.yml` n'est pas neutralisé (`release.yml` déjà limité à `workflow_dispatch`).
 - [ ] K4. Vérifier la mise à jour automatique depuis 3.3.2 et la conservation des données (matrice §6).
 
 ---

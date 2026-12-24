@@ -322,9 +322,9 @@ Le prompt système liste le format JSON existant (inchangé) ; modifications : (
 - [x] K3. Fusion → production Vercel ; smoke test.
 
 ### L. Release Tauri
-- [ ] L1. **GO #2 (Daniel)** avant release.
-- [ ] L2. `scripts/deploy-update.sh 3.3.4` (macOS aarch64, signature `~/.tauri/studeo.key`, `releases/latest.json`).
-- [ ] L3. Pas de tag `v*` tant que `release.yml` n'est pas neutralisé.
+- [x] L1. **GO #2 (Daniel)** avant release.
+- [x] L2. `scripts/deploy-update.sh 3.3.4` (macOS aarch64, signature `~/.tauri/studeo.key`, `releases/latest.json`).
+- [x] L3. Pas de tag `v*` tant que `release.yml` n'est pas neutralisé (`release.yml` déjà limité à `workflow_dispatch`).
 - [ ] L4. Vérifier la mise à jour automatique depuis 3.3.3.
 
 ---

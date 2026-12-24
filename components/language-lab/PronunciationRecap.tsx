@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { celebrate } from './celebrations';
+import { KbdHint, ShortcutsHelp } from './ShortcutsHelp';
 
 export interface PronunciationSessionResult {
     index: number;
@@ -14,6 +15,8 @@ export interface PronunciationRecapProps {
     onRepeatWeakest: () => void;
     onRestartAll: () => void;
     onFinish: () => void;
+    shortcutsHelpOpen?: boolean;
+    onCloseShortcutsHelp?: () => void;
 }
 
 export const PronunciationRecap: React.FC<PronunciationRecapProps> = ({
@@ -22,6 +25,8 @@ export const PronunciationRecap: React.FC<PronunciationRecapProps> = ({
     onRepeatWeakest,
     onRestartAll,
     onFinish,
+    shortcutsHelpOpen,
+    onCloseShortcutsHelp,
 }) => {
     const scored = results.filter((r): r is PronunciationSessionResult & { score: number } => r.score !== null && !r.skipped);
     const skippedCount = results.filter((r) => r.skipped).length;
@@ -49,8 +54,26 @@ export const PronunciationRecap: React.FC<PronunciationRecapProps> = ({
         }
     }, [average]);
 
+    const repeatBtnRef = useRef<HTMLButtonElement>(null);
+    const finishBtnRef = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        if (weakest.length > 0) {
+            repeatBtnRef.current?.focus();
+        } else {
+            finishBtnRef.current?.focus();
+        }
+    }, [weakest.length]);
+
     return (
         <div className="flex-1 flex flex-col items-center justify-start pt-4 max-w-2xl mx-auto w-full overflow-y-auto min-h-0 px-2 pb-10">
+            <div className="w-full flex justify-end mb-2 px-1">
+                <ShortcutsHelp
+                    screen="recap"
+                    isOpenExternal={shortcutsHelpOpen}
+                    onCloseExternal={onCloseShortcutsHelp}
+                />
+            </div>
             <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 sm:p-8 shadow-xl w-full border border-gray-100 dark:border-gray-700 space-y-6 animate-fade-in-up">
                 <div className="text-center space-y-2">
                     <div className="text-5xl">
@@ -137,23 +160,28 @@ export const PronunciationRecap: React.FC<PronunciationRecapProps> = ({
                 <div className="flex flex-col sm:flex-row gap-3 pt-2">
                     {weakest.length > 0 && (
                         <button
+                            ref={repeatBtnRef}
                             onClick={onRepeatWeakest}
-                            className="flex-1 py-3 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold shadow transition-colors flex items-center justify-center gap-2"
+                            aria-keyshortcuts="r"
+                            className="flex-1 py-3 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold shadow transition-colors flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-orange-400"
                         >
-                            <i className="fas fa-redo" /> Répéter les plus faibles
+                            <i className="fas fa-redo" /> Répéter les plus faibles <KbdHint>R</KbdHint>
                         </button>
                     )}
                     <button
                         onClick={onRestartAll}
-                        className="flex-1 py-3 px-4 rounded-xl bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-100 font-bold transition-colors flex items-center justify-center gap-2"
+                        aria-keyshortcuts="n"
+                        className="flex-1 py-3 px-4 rounded-xl bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-100 font-bold transition-colors flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-primary"
                     >
-                        <i className="fas fa-sync-alt" /> Recommencer tout
+                        <i className="fas fa-sync-alt" /> Recommencer tout <KbdHint>N</KbdHint>
                     </button>
                     <button
+                        ref={finishBtnRef}
                         onClick={onFinish}
-                        className="flex-1 py-3 px-4 rounded-xl bg-primary hover:opacity-90 text-white font-bold shadow transition-colors flex items-center justify-center gap-2"
+                        aria-keyshortcuts="Enter Escape"
+                        className="flex-1 py-3 px-4 rounded-xl bg-primary hover:opacity-90 text-white font-bold shadow transition-colors flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-primary"
                     >
-                        <i className="fas fa-check" /> Terminer
+                        <i className="fas fa-check" /> Terminer <KbdHint>Entrée</KbdHint>
                     </button>
                 </div>
             </div>

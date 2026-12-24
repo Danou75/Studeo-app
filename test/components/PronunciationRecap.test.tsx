@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { PronunciationRecap } from '../../components/language-lab/PronunciationRecap';
 
@@ -7,6 +7,10 @@ vi.mock('../../components/language-lab/celebrations', () => ({
 }));
 
 describe('PronunciationRecap', () => {
+    beforeEach(() => {
+        localStorage.setItem('pronunciation_shortcuts_seen', 'true');
+    });
+
     it('affiche la moyenne, les pires phrases (< 70) et le bouton Répéter', () => {
         const onRepeatWeakest = vi.fn();
         const onRestartAll = vi.fn();
@@ -30,7 +34,7 @@ describe('PronunciationRecap', () => {
         expect(screen.getByText('Phrase difficile')).toBeInTheDocument();
         expect(screen.getByText(/1 passée/)).toBeInTheDocument();
 
-        fireEvent.click(screen.getByText(/Répéter les plus faibles/));
+        fireEvent.click(screen.getByRole('button', { name: /Répéter les plus faibles/ }));
         expect(onRepeatWeakest).toHaveBeenCalledTimes(1);
     });
 

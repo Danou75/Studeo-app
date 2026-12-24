@@ -135,7 +135,7 @@ export const executeAIRequest = async (
             },
             body: JSON.stringify({
                 model: modelName,
-                max_tokens: 1024,
+                max_tokens: 4096,
                 system: systemMessage,
                 messages: conversationMessages
             })

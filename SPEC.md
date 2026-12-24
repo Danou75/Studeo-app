@@ -1,82 +1,112 @@
-# SPEC — Modif 3 : Écran Prononciation (UX, mode auto, récap) + persistance des contenus sauvegardés
+# SPEC — Modif 4 : Coach de prononciation — enchaînement auto, clavier, dialogue A/B, réglages des défis
 
-> Statut : **VALIDÉ** (22/12/2026 — décisions §8 validées par Daniel).
-> Version cible : **3.3.3** (voir §8, D-V9). Version actuelle : 3.3.1 (3.3.2 = modif 2, prononciation import).
-> Modèle de structure : `SPEC MODIF.md` / `SPEC Modif2.md`.
+> Statut : **SPEC VALIDÉE** (24/12/2026, décisions du §8 validées par Daniel). Aucun code écrit à ce stade.
+> Version actuelle : 3.3.3 (`package.json`). Version cible : **3.3.4** (voir §8, D-V12).
+> Spec précédente (modif 3, déjà implémentée) conservée dans `SPEC Modif3.md`. Modèles de structure : `SPEC Modif2.md`, `SPEC Modif3.md`.
 
 ---
 
 ## 1. Analyse du besoin
 
-Huit demandes sur l'écran « Coach de prononciation » et sur la sauvegarde dans « Mes Leçons & Programmes ».
+Cinq demandes sur le Coach de prononciation (`components/language-lab/`).
 
 | # | Demande | État actuel (constaté dans le code) |
 |---|---------|-------------------------------------|
-| 1 | Cartouche « S'entraîner sur mes contenus » identique aux deux autres | `PronunciationCoachView.tsx` ~l.181–188 : bouton **bordure pointillée** (`border-dashed … rounded-lg`) avec icône inexistante `fas fa-import`. Les deux autres (« 10 Défis Aléatoires », « Dialogue (Roleplay) ») sont pleins : `bg-primary text-white rounded-xl shadow-lg font-bold text-lg hover:scale-105`. |
-| 2 | Mode lecture automatique **optionnel** (TTS puis enregistrement auto) | Tout est manuel : bouton haut-parleur (`speak`) puis bouton micro. Un commentaire « Auto-start will trigger via useEffect » est un **reliquat** (aucun effet n'existe). La vérification auto du transcript existe déjà dans `LanguageLabScreen.tsx` (effet sur `listeningStatus` listening/processing → idle). |
-| 3 | Limite 50 → 75 phrases (mode « telles quelles ») | `components/language-lab/sourceImportUtils.ts`, `splitIntoSentencesDetailed` : `unique.slice(0, 50)` (~l.271), commentaires ~l.250–255 (« plafond de 50 »). Le mode IA génère toujours 10 défis (inchangé). |
-| 4 | Passer à la phrase suivante **sans s'enregistrer** | Impossible : « Suivant » n'apparaît qu'une fois un résultat obtenu. Seul « Quitter » existe. |
-| 5 | Exercice plus ludique : bravos/confettis (très bon), avertissements (mauvais) | Seul un feedback texte (`verifyPronunciation` : ≥90 « Excellent ! 🌟 », ≥70 « Très bien ! 👍 », ≥50 « Pas mal… », sinon « Essaie encore »). `canvas-confetti` est dans les dépendances (+ `@types/canvas-confetti`) ; son usage actuel dans le projet **reste à localiser** (tâche B1). |
-| 6 | Récapitulatif de fin : nb de réponses, moyenne, pires phrases, option de les répéter | Aucun historique de scores. À la dernière phrase, « Suivant » fait `setPronunciationChallenges([])` → **retour silencieux à l'accueil**, sans récap. |
-| 7 | Garder le contenu du .md en mémoire, le réutiliser tel quel, l'enregistrer dans « Mes Leçons & Programmes » | Aucun type pour le texte source importé (`types.ts`). Les sources (`SourcePayload`) vivent seulement en état local du hook `usePronunciationSource` et disparaissent à la fermeture du panneau. |
-| 8 | Un .md sauvegardé dans Shadowing n'est plus là après fermeture/réouverture ; soupçon : Supabase n'a pas de ligne/table pour ce type | Voir §1.2. |
+| 1 | **Mode auto** : une fois la phrase terminée, le panneau de score apparaît puis on passe **automatiquement** à la phrase suivante, sauf clic sur « Réessayer ». | `useAutoReadMode.ts` ne gère que *phrase → TTS → micro*. Après le résultat, rien ne se passe : l'utilisateur doit cliquer « Suivant » (`PronunciationCoachView.tsx`, bloc résultat). |
+| 2 | **Clavier** : lecture, enregistrement, suivant, réessayer… activables au clavier, **dans tous les écrans** du coach, indépendamment du mode auto. | Aucun raccourci, aucun `onKeyDown`, aucune gestion du focus. Les boutons sont de vrais `<button>` donc atteignables à Tab, mais : pas de focus initial logique, pas de ring de focus explicite, pas d'indication des touches. |
+| 3 | **Dialogue A / B bien différenciés** (couleur, voix), la réplique de B (réponse) dite **automatiquement**, puis passage à la réplique suivante de A. | Un badge « Personnage A / B » (même style pour les deux), texte de l'IA en gris italique. **Une seule voix** (`speak` de `useTTS`, voix du tuteur). Tour de l'IA : l'utilisateur doit cliquer le bouton « Continuer » (flèche pulsante) ; la lecture du TTS n'est pas déclenchée (`useAutoReadMode` ignore les tours IA : `isAiTurn → return`). |
+| 4 | **Longueur du dialogue** choisie par l'utilisateur. | Panneau Dialogue : sujet + niveau seulement. Le prompt ne précise aucun nombre de répliques (`PRONUNCIATION_COACH_PROMPT` dans `constants/tutorPrompts.ts`) : l'IA décide. |
+| 5 | **Défis aléatoires** : choix du **thème**, du **nombre** et de la **difficulté**. | Bouton unique « 10 Défis Aléatoires » → appel direct `generatePronunciationChallenges('challenges')` avec le prompt fixe « Génère 10 Challenges (phrases isolées) ». Le prompt système dit aussi « Génère 10 phrases … Facile → Difficile ». |
 
-### 1.1 Ce que le code montre pour la persistance (point 8)
+### 1.1 Constats techniques utiles
 
-**Persistance locale — conçue pour exister.** `stores/useStudyContentStore.ts` : zustand `persist` → IndexedDB (idb-keyval), clé `studeo-study-content-storage`, `partialize` inclut `savedShadowingSessions`, `savedVocabLists`, `savedConvSessions`, etc. Handler : `hooks/useStudyContent.ts` → `handleSaveShadowingSession` (dédoublonnage par `id`, `slice(0,100)`).
-
-**Ce qui est réellement sauvegardé par Shadowing** (`ShadowingLabTab.tsx` ~l.651–690, bouton « Sauvegarder dans Mes Leçons », visible seulement à l'écran de fin de session) : un `SavedShadowingSession` (`theme, targetLanguage, level, phrases[], phraseCount, savedAt, tutorId, sourceMode`). Donc **les phrases de la session**, pas le texte brut du .md (`sourceMode: 'file'` n'est qu'une étiquette). Le contenu du .md n'est conservé nulle part.
-
-**Synchronisation Supabase — lacune CONFIRMÉE.** `services/syncService.ts`, `hooks/cloud-sync/useCloudPush.ts`, `useCloudPull.ts`, `useCloudSync.ts` ne gèrent que : `profiles`, `flashcard_sets`, `study_programs`, `saved_lessons`, `chat_sessions`. **Aucune** synchro pour `savedShadowingSessions`, `savedVocabLists`, `savedConvSessions` (ni table, ni fonction de service, ni push/pull, ni auto-push). Aucun fichier `.sql` dans le dépôt : le schéma vit dans le dashboard Supabase (non visible ici).
-→ L'intuition de Daniel est **en partie exacte** : il manque bien les tables/sync. Mais la synchro manquante n'explique la disparition **que si** les données locales sont perdues ou lues dans un autre stockage. Cause réelle à diagnostiquer d'abord (étape A).
-
-### 1.2 Hypothèses de cause (à départager, pas à présumer)
-
-| # | Hypothèse | Test |
-|---|-----------|------|
-| H-a | **Origines différentes** : Tauri dev (`http://localhost`), Tauri release (`tauri://localhost`) et Vercel web ont chacune leur IndexedDB. Sans synchro cloud du shadowing, rien ne passe d'une origine à l'autre. | Sauvegarder en release, fermer/rouvrir la **même** build. Puis comparer avec une autre build. |
-| H-b | Données WebKit effacées (réinstallation, mise à jour Tauri changeant le dossier de données, nettoyage système). | Inspecter IndexedDB avant/après mise à jour. |
-| H-c | Course d'hydratation zustand async (lecture avant hydratation, ou `resetAllData`/écriture d'un état vide qui écrase). | Logs `onRehydrateStorage`, ouvrir `/curriculum` directement après démarrage. |
-| H-d | Filtre dans `useCurriculum` (`filteredSavedShadowingSessions`, `selectedTutorId`, onglet actif `curriculum_active_tab`) masquant des sessions (ex. `tutorId` absent). | Sans tuteur sélectionné tout est affiché (code lu) → peu probable, à confirmer à l'exécution. |
-| H-e | Attente de Daniel ≠ comportement : il s'attend à retrouver **le fichier .md**, alors que seule la session est sauvegardée. | Clarifier avec lui (§8, D-V5). |
-| H-f | `login` → `loadCloudData(force)` remplace l'état local pour certains types (programmes), effet de bord sur le store. | Relire `useCloudPull` pendant le diagnostic. |
+- **Vérification auto du score** : dans `LanguageLabScreen.tsx`, un effet sur `listeningStatus` (listening/processing → idle avec transcript, `labMode === 'pronunciation'`) appelle `verifyPronunciation(transcript)`. Si l'écoute se termine **sans transcript**, rien ne s'affiche (pas de message « rien entendu ») → bloquerait un enchaînement automatique.
+- **Fin de parole NON détectée (bloquant pour la demande 1)** : `hooks/useSpeechRecognition.ts` règle `continuous = true` et ne coupe jamais sur un silence court ; l'arrêt dépend du clic sur ⏹ ou du délai propre au moteur. Sur iOS, `hooks/useMediaRecorderTranscribe.ts` n'a aucune détection de silence : l'enregistrement continue jusqu'à `stopListening()`, et la transcription n'arrive qu'après. Il faut donc ajouter une détection de fin de parole (D0).
+- **Mode auto actuel** (`useAutoReadMode`) : déclenche une seule fois par phrase (`triggeredKeyRef`). Après « Réessayer » (`setPronunciationResult(null)`), la clé est identique → **la séquence auto ne se relance pas** : à corriger pour que « Réessayer » en mode auto fonctionne.
+- **`speak`** (`hooks/useTTS.ts`) accepte déjà `(text, rate, voice, { onEnd, onError })` : on peut donc passer une **voix explicite** et attendre la fin. Pas de `pitch`. `availableVoices` / `selectedVoice` existent dans `LanguageLabScreen` mais **ne sont pas transmis** à `PronunciationCoachView`.
+- **Rôles du dialogue** : aujourd'hui `speaker A` = `role 'ai'` (index pair) et `speaker B` = `role 'user'` (index impair) ; le dialogue **commence par l'IA** (`validatePronunciationContent`, import natif `generateFromSource`). La demande implique l'inverse : **A = l'utilisateur** (il parle), **B = l'interlocuteur** (réponse automatique). Voir D-V1.
+- **Récap en dialogue** (vérifié) : `PronunciationRecap` affiche « N au total » à partir de `totalChallenges={pronunciationChallenges.length}`, qui inclut les répliques IA non notées → total faux en dialogue. À corriger (tâche F5).
+- **Prompt** : le système impose « 10 phrases » → incompatible avec un nombre configurable tant qu'il n'est pas paramétré (la génération depuis source `buildSourceUserPrompt` envoie aussi `count: 10`).
+- Raccourcis et AZERTY : les chiffres exigent Maj sur AZERTY → **on n'utilise que des lettres, Espace, Entrée, Échap et flèches**.
 
 ---
 
 ## 2. Périmètre
 
 **Dans le périmètre**
-- UI : cartouche 3 aligné sur les deux autres (1).
-- Mode auto optionnel, préférence persistée (2).
-- Limite 75 phrases + constante unique (3).
-- Bouton « Passer » (4).
-- Gamification : confettis, messages d'alerte (5).
-- Écran de récap de fin + « Répéter les plus faibles » (6).
-- Nouveau type **`SavedSourceContent`** : sauvegarde du texte source (.md / transcript / .json) dans Mes Leçons & Programmes, réutilisation « telle quelle » (7).
-- Diagnostic de la perte de données + **synchro Supabase** des sessions shadowing, des sources sauvegardées (et, par cohérence, vocabulaire et sessions de conversation — voir D-V6) (8).
+- Enchaînement automatique après le score, avec compte à rebours annulable (1).
+- Raccourcis clavier + gestion du focus + aide visuelle, sur accueil, panneaux de configuration, panneau source, exercice, récap (2).
+- Dialogue : A/B distincts (couleur, icône, alignement, voix), B lu automatiquement, enchaînement vers A (3).
+- Choix de la longueur du dialogue (4).
+- Panneau de réglage des défis aléatoires : thème, nombre, difficulté (5).
+- Mémorisation des derniers réglages choisis (localStorage).
 
 **Hors périmètre**
-- Modification du moteur de score (Levenshtein) et des seuils de feedback textuel existants.
-- Refonte du Shadowing lui-même (hors sauvegarde).
-- Migration vers un autre hébergement, auth, ou purge du schéma existant.
-- Correction de la dette de sécurité (`supabaseClient.ts` : valeurs de repli codées en dur) — notée en §9, **ne jamais recopier ces valeurs dans un document**.
+- Moteur de score (Levenshtein) et seuils de feedback.
+- Génération IA depuis une source importée (reste à 10 défis) — voir D-V11 si on veut l'étendre.
+- Reconnaissance vocale elle-même (`useSpeechRecognition`), hors correctif « aucun son détecté ».
+- Autres écrans du Language Lab (chat, scénarios, shadowing, vocabulaire) : les raccourcis ne s'appliquent qu'au coach.
 
 ---
 
 ## 3. Décisions de conception
 
-- **D1 — Cartouche 3** : mêmes classes que les deux autres (`bg-primary …`). Pour les distinguer, une couleur d'accent différente n'est pas demandée : on garde `bg-primary`. Icône `fa-file-import` (corrige `fa-import`). Le bouton « Retour » existant reste.
-- **D2 — Mode auto** : interrupteur (toggle) sur l'écran d'accueil du coach **et** modifiable en cours d'exercice ; préférence persistée (`localStorage` via `useLocalStorage`, clé `pronunciation_auto_mode`, défaut **désactivé**). Séquence : arrivée sur une phrase → `speak(texte)` → à la fin de la synthèse (`onend`) → délai court (400 ms) → `startListening()`. Arrêt de l'auto-enchaînement si : l'utilisateur quitte, appuie sur le micro manuellement, bascule le toggle, erreur micro, ou aucun son détecté (timeout → on reste sur la phrase, manuel). Le résultat s'affiche comme aujourd'hui (la vérification auto du transcript existe déjà).
-- **D3 — Fin de TTS** : `speak` doit pouvoir retourner une promesse ou accepter un callback `onEnd`. À vérifier dans `useTTS` (étape B2) ; si non supporté, ajouter l'option sans changer le comportement existant.
-- **D4 — Limite 75** : constante `MAX_SOURCE_PHRASES = 75` exportée depuis `sourceImportUtils.ts`, utilisée par `splitIntoSentencesDetailed`, par l'affichage « N phrases ignorées » et par les tests (plus de « 50 » en dur).
-- **D5 — Passer** : bouton « Passer » (icône `fa-forward`) visible **avant** résultat. La phrase est comptée « non répondue » (sans score) dans le récap. Disponible aussi en mode dialogue sur les tours utilisateur.
-- **D6 — Suivi de session** : état `sessionResults: { index, text, score|null, skipped }[]` dans `usePronunciationCoach` (en mémoire uniquement, vidé à la sortie). Un seul résultat par phrase = **dernier score** (une répétition remplace le score précédent, l'historique des tentatives n'est pas conservé).
-- **D7 — Gamification** : confettis (`canvas-confetti`, import dynamique pour ne pas alourdir le bundle) si score ≥ 90 ; petite salve si ≥ 80 optionnelle ; bandeau d'avertissement orange/rouge si score < 50 (« Écoute à nouveau le modèle et réessaie ») ; confettis plus larges au récap si moyenne ≥ 80. Respect de `prefers-reduced-motion` (aucun confetti).
-- **D8 — Récap** : remplace le retour silencieux. Contenu : nombre de phrases répondues / passées / total, moyenne (sur les phrases notées), distribution (excellent/très bien/moyen/faible), **liste des 5 pires** (score < 70, triées croissant) avec le texte et le score, boutons « Répéter les plus faibles » (relance un exercice avec ces phrases uniquement), « Recommencer tout », « Terminer ». Si aucune phrase < 70 : message de félicitations, pas de bouton de répétition.
-- **D9 — Contenu sauvegardé** : entité `SavedSourceContent` (voir §4.3), stockée dans `useStudyContentStore` (persist IndexedDB) et synchronisée Supabase. Nouvel onglet « Sources » dans Mes Leçons & Programmes (`CurriculumTabsView`), avec : ouvrir/réutiliser, renommer, supprimer.
-- **D10 — Points d'entrée de sauvegarde** : bouton « Sauvegarder cette source » dans `PronunciationSourcePanel` (après chargement d'un .md/transcript/.json) **et** dans l'import de `ShadowingLabTab` (même composant partagé si possible). La session shadowing continue de se sauvegarder comme aujourd'hui.
-- **D11 — Réutilisation** : depuis l'onglet Sources, « S'entraîner » ouvre `/language-lab` en mode prononciation avec le payload pré-rempli (état de navigation, comme `shadowingSession`), et « Utiliser dans Shadowing » en mode shadowing. Pas de rechargement de fichier.
-- **D12 — Supabase** : nouvelles tables avec `user_id`, RLS « chaque utilisateur ne voit/écrit que ses lignes », mêmes conventions que les tables existantes (à relever dans le dashboard, étape C1). Stratégie de fusion : par `id`, la `savedAt`/`updatedAt` la plus récente gagne ; **jamais de remplacement total du local par un cloud vide**.
+### 3.1 Enchaînement automatique (demande 1)
+- **D0 — Détection de fin de parole** (mode auto seulement) : le micro s'arrête seul via `stopListening()` après **2 s de silence** suivant la parole, ou après **6 s** si rien n'est entendu. Natif : minuteur réarmé à chaque changement de `transcript` pendant `listening`. iOS : mesure du niveau sonore (Web Audio `AnalyserNode`) dans `useMediaRecorderTranscribe`, activée par une option `autoStopOnSilence` (les autres écrans restent inchangés). Le bouton ⏹ reste utilisable à tout moment.
+- **D1 — Compte à rebours** : en mode auto, quand un résultat apparaît sur un tour de l'utilisateur, une barre de compte à rebours démarre : **2 s** si score ≥ 70, **4 s** sinon (laisser lire l'avertissement). À 0 → `nextChallenge()` (ou récap à la dernière phrase).
+- **D2 — Annulation** : « Réessayer », « Pause » (bouton ⏸ ajouté, touche `P`), « Quitter », ou le passage du mode auto à off annulent le compte à rebours. « Suivant » immédiat reste possible (`Entrée`/`→`).
+- **D3 — Réessayer en mode auto** : relance la séquence complète *lecture du modèle → micro* (le modèle est relu : on réécoute avant de réessayer). Implémentation : un compteur `attempt` dans la clé de déclenchement de `useAutoReadMode` (corrige le blocage actuel de `triggeredKeyRef`).
+- **D4 — Aucun son détecté** : si l'écoute se termine sans transcript, afficher « Je n'ai rien entendu » avec « Réessayer » ; **pas de relance automatique en boucle** (une seule tentative auto par phrase ; ensuite manuel) pour éviter une boucle micro infinie.
+- **D5 — Mode manuel inchangé** : mode auto désactivé → aucun enchaînement, comportement actuel.
+- **D6 — Accessibilité** : le décompte est annoncé via `aria-live="polite"` ; `prefers-reduced-motion` → pas d'animation de barre, le nombre de secondes suffit.
+
+### 3.2 Clavier (demande 2)
+- **D7 — Hook unique** `usePronunciationShortcuts` (fenêtre `keydown`) ; ignore les événements avec `Ctrl/Cmd/Alt`, ou si le focus est dans `input`, `textarea`, `select`, `[contenteditable]`.
+- **D8 — Table des raccourcis** (lettres insensibles à la casse, valables sur QWERTY et AZERTY) :
+
+| Écran | Touche | Action |
+|-------|--------|--------|
+| Accueil | `D` | Défis aléatoires (ouvre le panneau de réglage) |
+| Accueil | `O` | Dialogue (Roleplay) (ouvre le panneau de réglage) |
+| Accueil | `C` | S'entraîner sur mes contenus |
+| Accueil | `A` | Activer/désactiver la lecture automatique |
+| Panneaux de réglage | `Entrée` (hors zone de texte multi-ligne) | Générer |
+| Panneaux / source | `Échap` | Fermer / Retour |
+| Exercice | `Espace` | Micro : démarrer / arrêter l'enregistrement |
+| Exercice | `L` | Lire (écouter) la phrase modèle |
+| Exercice | `Entrée` ou `→` | Suivant (ou « Continuer » sur une réplique de B) |
+| Exercice | `R` | Réessayer (visible quand un résultat est affiché) |
+| Exercice | `P` | Passer (avant résultat) ; Pause du décompte (après résultat en mode auto) |
+| Exercice | `Échap` | Quitter |
+| Récap | `R` | Répéter les plus faibles |
+| Récap | `N` | Recommencer tout |
+| Récap | `Entrée` ou `Échap` | Terminer |
+
+- **D9 — Focus** : à chaque changement d'état, le **bouton principal** reçoit le focus (micro à l'arrivée sur une phrase, « Suivant » à l'apparition du résultat, « Continuer »/rien pendant la lecture de B, « Répéter » au récap) → `Entrée`/`Espace` natifs fonctionnent aussi sans raccourci. Pour éviter qu'un bouton resté focalisé n'intercepte `Espace`/`Entrée` en doublon avec le raccourci global, le handler appelle `preventDefault()` sur les touches qu'il traite quand la cible est un `button`.
+- **D10 — Visibilité** : `<kbd>` discret sur chaque bouton (masqué sur écran tactile via `@media (pointer: coarse)`), `aria-keyshortcuts`, `focus-visible:ring`, et une **bulle d'aide « ⌨️ Raccourcis »** : bouton toujours visible sur chaque écran du coach, ouvrant une bulle (aussi par la touche `?`, fermée par `Échap`) qui liste les touches **de l'écran en cours**. Elle s'ouvre d'elle-même à la première visite (mémorisé dans `localStorage`) ; masquée sur écran tactile.
+- **D11 — Cohérence** : mêmes touches en mode Défis et en mode Dialogue.
+
+### 3.3 Dialogue A / B (demande 3)
+- **D12 — Rôles** : **A = utilisateur** (il parle, score), **B = interlocuteur** (voix automatique, non noté). Le dialogue **commence par A** et alterne A,B,A,B… Le rôle est **déduit à l'exécution** par une fonction `getTurnRole(challenge, userSpeaker)` (`userSpeaker` = `'A'` par défaut), le champ `role` fourni par l'IA ou un JSON importé est respecté s'il existe. Option « Je joue : A / B » dans le panneau (défaut A) pour permettre de commencer par écouter B (comportement actuel).
+- **D13 — Différenciation visuelle** (jamais par la couleur seule) : A = **bleu** + icône `fa-user` + bulle alignée **à gauche** ; B = **rouge** + icône `fa-comment-dots` (ou `fa-robot`) + bulle alignée **à droite**. Libellés « A — Vous » et « B — Interlocuteur ». Un **historique compact** des 3 dernières répliques (bulles colorées) s'affiche au-dessus de la carte courante pour donner le contexte. Le rouge de B reste accompagné de son icône, de son libellé et de son alignement, pour ne pas le confondre avec le bouton d'enregistrement (rouge lui aussi).
+- **D14 — Voix** : B parle avec une **voix différente** de celle de A. Un hook `useDialogueVoices(activeLang, availableVoices, selectedVoice)` choisit la voix de B : une voix de la même langue, de nom différent et, si repérable (mots-clés du genre comme dans `useTTS`), de genre opposé ; mémorisée par langue (`pronunciation_dialogue_voice_b_<lang>`). Choix modifiable via un sélecteur « Voix de B » dans le panneau Dialogue. **Repli** : une seule voix disponible → même voix avec `pitch` décalé (extension de `speak` : `options.pitch`).
+- **D15 — Lecture automatique de B** : sur une réplique de B, le TTS démarre **automatiquement** (même si le mode auto est désactivé — B est toujours lu, c'est l'IA qui « répond »), puis, à la fin (+600 ms), passage automatique à la réplique suivante de A. Bouton « Réécouter B » et « Continuer » (`Entrée`) restent disponibles. Repli si le TTS ne se termine pas (timeout 15 s, erreur) : message + bouton « Continuer » manuel.
+- **D16 — Tour de A** : comme les défis : manuel (micro/Suivant) ou automatique (modèle → micro → score → compte à rebours) selon le mode auto. La réplique suivante (B) se lit seule dans les deux cas.
+- **D17 — Fin de dialogue** : on enchaîne vers le récap après la dernière réplique ; le récap ne compte que les répliques de l'utilisateur (voir §1.1).
+
+### 3.4 Longueur du dialogue (demande 4)
+- **D18 — Sélecteur** dans le panneau Dialogue, en **échanges** (1 échange = 1 réplique de A + 1 réplique de B) : **Court 3** · **Moyen 5** (défaut) · **Long 8** · **Très long 12** (= 6 / 10 / 16 / 24 répliques). Plafond 12 pour limiter le risque de réponse tronquée (code `RESPONSE_TRUNCATED` existant).
+- **D19 — Prompt** : « Génère exactement N répliques, alternées A puis B, commençant par A ». Contrôle après réponse : plus de répliques que demandé → on tronque au nombre pair demandé ; moins → on accepte et on affiche un toast d'info « L'IA a généré X répliques au lieu de N ».
+
+### 3.5 Réglages des défis aléatoires (demande 5)
+- **D20 — Panneau de réglage** (même présentation que le panneau Dialogue : un seul panneau ouvert à la fois) déclenché par le bouton renommé **« Défis aléatoires »** :
+  - **Thème** (optionnel, texte libre ≤ 80 caractères) + puces de suggestion (Voyage, Restaurant, Travail, Quotidien, Santé, Technologie) ; vide = « varié ».
+  - **Nombre** : 5 · **10** (défaut) · 15 · 20.
+  - **Difficulté** : Facile · Moyen · Difficile · **Progressive** (défaut : facile → difficile, comportement actuel).
+- **D21 — Prompt** : fonction pure `buildChallengesUserPrompt({ langName, theme, count, difficulty })` dans `pronunciationUtils.ts` (testable). Le thème est encadré par des délimiteurs et présenté comme une donnée (même principe anti-injection que `buildSourceUserPrompt`). Le **prompt système est modifié** : « Génère le nombre de phrases demandé (10 par défaut) » et la progression n'est imposée que si demandée.
+- **D22 — Difficulté forcée** : si une difficulté fixe est choisie, le champ `difficulty` de chaque défi est forcé à cette valeur après validation (badge cohérent). Nombre reçu ≠ demandé : même règle que D19.
+- **D23 — Mémoire des réglages** : `useLocalStorage` (`pronunciation_challenge_prefs`, `pronunciation_dialogue_prefs`). Le thème n'est **pas** mémorisé (champ vidé à chaque fois).
+- **D24 — « Réessayer » après erreur IA** : `lastGenerationRequest` mémorise les **options** utilisées pour rejouer exactement la même demande.
 
 ---
 
@@ -85,261 +115,247 @@ Huit demandes sur l'écran « Coach de prononciation » et sur la sauvegarde dan
 ### 4.1 Vue d'ensemble
 
 ```
-PronunciationCoachView (accueil)
-  ├─ [10 Défis] [Dialogue] [S'entraîner sur mes contenus]  ← style unifié (D1)
-  ├─ Toggle « Lecture automatique » (D2)
-  └─ PronunciationSourcePanel
-        ├─ onglets Fichier / Transcript / JSON
-        ├─ « Sauvegarder cette source » ─────────┐ (D10)
-        └─ « Mes sources sauvegardées » (liste)  │
-                                                  ▼
-Exercice                                   useStudyContentStore
-  ├─ phrase → speak → (auto) startListening     savedSourceContents[]
-  ├─ [Passer] [Réessayer] [Suivant]              savedShadowingSessions[]
-  ├─ confettis / alerte (D7)                         │
-  └─ fin → PronunciationRecap (D8)                   │ push/pull
-        └─ « Répéter les plus faibles »              ▼
-                                              syncService (Supabase)
-Mes Leçons & Programmes (CurriculumScreen)     saved_source_contents
-  └─ onglet « Sources » (D9)                   saved_shadowing_sessions
-        └─ Ouvrir → navigate('/language-lab',  saved_vocab_lists*
-             { state: { sourcePayload } })     saved_conv_sessions*   (*D-V6)
+PronunciationCoachView
+ ├─ Accueil
+ │    ├─ [Défis aléatoires] ─▶ ChallengeSettingsPanel (thème · nombre · difficulté)    (D20)
+ │    ├─ [Dialogue]         ─▶ DialogueSettingsPanel (sujet · niveau · longueur · rôle · voix B) (D18)
+ │    ├─ [S'entraîner sur mes contenus] ─▶ PronunciationSourcePanel (inchangé)
+ │    └─ toggle Lecture auto + aide ⌨️
+ ├─ Exercice
+ │    ├─ DialogueHistory (bulles A/B)                                                   (D13)
+ │    ├─ carte phrase ─ boutons Lire / Micro / Passer / Réessayer / Suivant (+ <kbd>)
+ │    └─ AutoAdvanceBar (compte à rebours, Pause)                                       (D1)
+ └─ PronunciationRecap
+
+Hooks
+ usePronunciationShortcuts  ◀── tous les écrans (clavier)                              (D7)
+ useAutoReadMode            ◀── séquence : modèle → micro → [score] → compte à rebours → suivant
+                                + tour de B : TTS voix B → suivant auto                (D1,D3,D15)
+ useDialogueVoices          ◀── availableVoices/selectedVoice (props depuis LanguageLabScreen)
+ usePronunciationCoach      ◀── options de génération, userSpeaker, rôles dérivés
+
+Génération : pronunciationUtils.buildChallengesUserPrompt / buildDialogueUserPrompt
+             + tutorPrompts.PRONUNCIATION_COACH_PROMPT (nombre paramétrable)
 ```
+
+Séquence en mode auto (tour de A) :
+
+```
+phrase affichée → TTS modèle → (400 ms) → micro → transcript → score
+   → panneau de score → compte à rebours 2/4 s ──▶ suivant
+                │                                   (Réessayer / Pause / Quitter = annule)
+                └─ Réessayer → relecture du modèle → micro (nouvel essai)
+```
+
+Séquence dialogue (tour de B) : `Réplique B → TTS voix B (auto) → +600 ms → réplique A suivante`.
 
 ### 4.2 Fichiers
 
 | Action | Fichier | Contenu |
 |--------|---------|---------|
-| Modifier | `components/language-lab/PronunciationCoachView.tsx` | Cartouche (D1), toggle auto, bouton Passer, confettis/alertes, appel du récap. |
-| Modifier | `components/language-lab/hooks/usePronunciationCoach.ts` | `sessionResults`, `skipChallenge`, `repeatWeakest`, `autoMode`, fin de session → `sessionFinished` au lieu de `setPronunciationChallenges([])`. |
-| Créer | `components/language-lab/PronunciationRecap.tsx` | Écran de récap (D8). |
-| Créer | `components/language-lab/hooks/useAutoReadMode.ts` | Séquence TTS → micro, annulation, timeouts (D2/D3). |
-| Créer | `components/language-lab/celebrations.ts` | `celebrate(score)` : confettis, `prefers-reduced-motion`. |
-| Modifier | `components/language-lab/sourceImportUtils.ts` | `MAX_SOURCE_PHRASES = 75` (D4). |
-| Modifier | `components/language-lab/PronunciationSourcePanel.tsx` | « Sauvegarder cette source », liste des sources sauvegardées. |
-| Modifier | `components/language-lab/hooks/usePronunciationSource.ts` | Charger un `SavedSourceContent`, produire un `SourcePayload`. |
-| Modifier | `components/ShadowingLabTab.tsx` | Bouton « Sauvegarder cette source » (D10). |
-| Modifier | `types.ts` | `SavedSourceContent`. |
-| Modifier | `stores/useStudyContentStore.ts` | Slice `savedSourceContents` + `partialize`. |
-| Modifier | `hooks/useStudyContent.ts`, `hooks/useAppCoordinator.ts` | `handleSaveSourceContent`, `handleDeleteSourceContent`, `handleRenameSourceContent`. |
-| Modifier | `components/curriculum/hooks/useCurriculum.ts`, `views/CurriculumTabsView.tsx`, `views/CurriculumModals.tsx` | Onglet `sources`, filtre, renommage. |
-| Modifier | `components/CurriculumScreen.tsx`, `routes/CurriculumRoute.tsx`, `routes/LanguageLabRoute.tsx`, `components/LanguageLabScreen.tsx` | Props et navigation (`sourcePayload`). |
-| Modifier | `services/syncService.ts` | `syncSavedSources/getSavedSources`, idem sessions shadowing (+ vocab/conv selon D-V6). |
-| Modifier | `hooks/cloud-sync/useCloudPush.ts`, `useCloudPull.ts`, `useCloudState.ts`, `hooks/useCloudSync.ts` | Push/pull/auto-push des nouveaux types, fusion par `id`. |
-| Créer | `supabase/migrations/2026-12-22_saved_content.sql` | Script SQL (tables + RLS) **à exécuter par Daniel dans le dashboard** ; versionné pour garder une trace. |
-| Créer | tests | Voir §6. |
+| Modifier | `components/language-lab/PronunciationCoachView.tsx` | Panneaux de réglage, `<kbd>`/focus, historique dialogue, barre d'enchaînement, nouvelles props de voix. |
+| Créer | `components/language-lab/ChallengeSettingsPanel.tsx` | Thème, nombre, difficulté (D20). |
+| Créer | `components/language-lab/DialogueSettingsPanel.tsx` | Sujet, niveau, longueur, rôle joué, voix de B (extrait du JSX actuel du panneau Dialogue). |
+| Créer | `components/language-lab/DialogueHistory.tsx` | Bulles A/B colorées (D13). |
+| Créer | `components/language-lab/AutoAdvanceBar.tsx` | Compte à rebours + Pause (D1/D6). |
+| Créer | `components/language-lab/ShortcutsHelp.tsx` | Bouton + bulle d'aide des touches par écran (D10). |
+| Créer | `components/language-lab/hooks/usePronunciationShortcuts.ts` | Gestion clavier (D7–D9). |
+| Créer | `components/language-lab/hooks/useDialogueVoices.ts` | Choix/mémorisation de la voix de B (D14). |
+| Modifier | `components/language-lab/hooks/useAutoReadMode.ts` | Compte à rebours, relance après « Réessayer » (`attempt`), lecture auto des tours de B, `onAdvance`. |
+| Modifier | `components/language-lab/hooks/usePronunciationCoach.ts` | Options de génération (thème, nombre, difficulté, longueur, `userSpeaker`), `lastGenerationRequest` avec options, contrôle de nombre (D19/D22), `noSpeech`. |
+| Modifier | `components/language-lab/pronunciationUtils.ts` | `buildChallengesUserPrompt`, `buildDialogueUserPrompt`, `getTurnRole`, rôles par défaut A=user, `enforceCount`. |
+| Modifier | `constants/tutorPrompts.ts` | `PRONUNCIATION_COACH_PROMPT` : nombre paramétrable, A = apprenant / B = interlocuteur, commence par A. |
+| Modifier | `hooks/useTTS.ts` | `options.pitch` dans `speak`. |
+| Créer | `components/language-lab/hooks/useSilenceAutoStop.ts` | Minuteurs de silence sur le transcript natif (D0). |
+| Modifier | `hooks/useMediaRecorderTranscribe.ts`, `hooks/useSpeechRecognition.ts` | Option `autoStopOnSilence` pour le repli iOS (D0). |
+| Modifier | `components/LanguageLabScreen.tsx` | Transmettre `availableVoices`, `selectedVoice` au coach ; gérer l'écoute terminée sans transcript (D4). |
+| Modifier | `components/language-lab/PronunciationRecap.tsx` | Raccourcis, total = répliques de l'utilisateur. |
+| Modifier / Créer | tests | Voir §6. |
 
 ### 4.3 Contrats
 
 ```ts
-// types.ts
-export interface SavedSourceContent {
-  id: string;                          // uuid
-  name: string;                        // nom affiché (par défaut : nom du fichier / « Transcript du jj/mm »)
-  kind: 'md' | 'transcript' | 'json';
-  text: string;                        // texte brut (tronqué comme aujourd'hui si > SOURCE_IMPORT_MAX_CHARS ? voir D-V4)
-  json?: unknown;                      // si kind === 'json'
-  jsonKind?: string;                   // coach-native | shadowing-native | …
-  charCount: number;
-  language?: string;                   // langue cible active à la sauvegarde
-  origin: 'pronunciation' | 'shadowing';
-  tutorId?: string;
-  savedAt: string;                     // ISO
-  updatedAt?: string;                  // ISO, pour la fusion
-}
+// Préférences (localStorage)
+interface ChallengePrefs { count: 5 | 10 | 15 | 20; difficulty: 'easy' | 'medium' | 'hard' | 'progressive'; }
+interface DialoguePrefs  { exchanges: 3 | 5 | 8 | 12; userSpeaker: 'A' | 'B'; level: 'beginner'|'intermediate'|'advanced'; }
 
-// session de prononciation (en mémoire)
-interface PronunciationSessionResult { index: number; text: string; score: number | null; skipped: boolean; }
+// Options de génération (le thème et le sujet ne sont pas mémorisés)
+interface ChallengeOptions { theme?: string; count: number; difficulty: ChallengePrefs['difficulty']; }
+interface DialogueOptions  { topic?: string; exchanges: number; level: DialoguePrefs['level']; userSpeaker: 'A' | 'B'; }
+
+// Utilitaires purs (pronunciationUtils.ts)
+buildChallengesUserPrompt(opts: { langName: string } & ChallengeOptions): string
+buildDialogueUserPrompt(opts: { langName: string } & DialogueOptions): string
+getTurnRole(c: PronunciationChallenge, userSpeaker: 'A'|'B'): 'user' | 'ai'
+enforceCount<T>(items: T[], expected: number): { items: T[]; received: number }
+
+// useAutoReadMode : ajouts
+{ speakAiTurns: boolean; aiVoice?: SpeechSynthesisVoice | null; aiPitch?: number;
+  scoreForAdvance: number | null; onAdvance: () => void; attempt: number }
+→ retourne { advanceRemainingMs, pauseAdvance, restartCurrent }
+
+// usePronunciationShortcuts
+usePronunciationShortcuts({ enabled: boolean, bindings: Record<string, (e: KeyboardEvent) => void> })
 ```
 
-Schéma SQL (proposition — à aligner sur les conventions existantes après relevé dans le dashboard) :
-
-```sql
-create table if not exists public.saved_source_contents (
-  id uuid primary key,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  name text not null,
-  kind text not null check (kind in ('md','transcript','json')),
-  content jsonb not null,            -- { text, json, jsonKind, charCount, language, origin, tutorId }
-  saved_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-alter table public.saved_source_contents enable row level security;
-create policy "own rows" on public.saved_source_contents
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
--- idem : saved_shadowing_sessions (+ saved_vocab_lists, saved_conv_sessions selon D-V6)
-```
+### 4.4 Texte du prompt (principes)
+Le prompt système liste le format JSON existant (inchangé) ; modifications : (1) « Génère le nombre de phrases/répliques indiqué par l'utilisateur » ; (2) dialogue : « Personnage A = l'apprenant, Personnage B = l'interlocuteur, le dialogue commence par A et alterne strictement » ; (3) la difficulté demandée s'applique à toutes les phrases quand elle est précisée. Les valeurs de `role` restent possibles dans le JSON (compatibilité des imports natifs).
 
 ---
 
 ## 5. Comportements UX et cas limites
 
 **Comportements**
-- Mode auto actif : la phrase est lue puis le micro s'ouvre ; un indicateur « Parle maintenant… » apparaît. Mode auto inactif : strictement comme aujourd'hui.
-- « Passer » : passe à la phrase suivante, score `null`. À la dernière phrase → récap.
-- Score ≥ 90 : confettis + « Bravo ! » ; 70–89 : encouragement sobre ; 50–69 : neutre ; < 50 : bandeau d'avertissement.
-- Récap : bouton « Répéter les plus faibles » relance l'exercice limité aux phrases < 70 ; à nouveau fin → nouveau récap (les scores s'actualisent).
-- Sauvegarde d'une source : toast de confirmation ; doublon (même nom + même contenu) → mise à jour au lieu d'un doublon.
+- Mode auto, score affiché : barre 2/4 s + boutons « Réessayer », « ⏸ Pause », « Suivant ». Dernière phrase : après le décompte, ouverture du récap.
+- Dialogue : B s'exprime seul (bulle rouge, haut-parleur animé), puis la carte de A apparaît (bulle bleue) ; l'historique garde les répliques précédentes visibles.
+- Panneaux de réglage : valeurs mémorisées pré-sélectionnées ; `Entrée` lance la génération.
+- Raccourcis : aide `?`, `<kbd>` sur les boutons, désactivés pendant la saisie de texte.
 
 **Cas limites**
-- R1 : navigateur sans reconnaissance vocale / iOS (fallback MediaRecorder+Gemini) → le mode auto reste possible mais le délai de traitement est plus long ; sinon désactiver le toggle avec explication.
-- R2 : le TTS ne déclenche jamais `onend` (bug navigateur) → garde-fou : timeout de 15 s puis passage en manuel.
-- R3 : permission micro refusée → arrêt de l'auto, message explicite (réutiliser `CoachErrorBanner`).
-- R4 : l'utilisateur quitte pendant la lecture TTS → annuler synthèse + timers (cleanup d'effet).
-- R5 : 0 phrase répondue (tout passé) → moyenne affichée « — », pas de confettis.
-- R6 : fichier de 75 phrases+ → message « N phrases ignorées » mis à jour (la limite vient de la constante).
-- R7 : cloud vide/erreur réseau au login → **ne jamais écraser le local** ; en cas d'échec, conserver le local et réessayer plus tard.
-- R8 : même contenu sauvegardé depuis deux appareils → fusion par `id`, plus récent gagne.
-- R9 : quota/taille : un `SavedSourceContent` > 1 Mo refusé avec message (limite d'import existante `MAX_IMPORT_SIZE`).
-- R10 : `resetAllData` : décider s'il doit aussi vider sources/sessions (aujourd'hui il n'efface **pas** shadowing/vocab/conv) — voir D-V7.
+- R1 : **autoplay / geste utilisateur** — sur iOS/WebKit, `speechSynthesis` ou le micro peuvent exiger un geste. La séquence auto démarre après un clic « Générer » (geste initial) ; en cas de refus, repli manuel avec message. À tester sur Tauri macOS et iPhone (PWA).
+- R2 : TTS qui ne signale jamais la fin → timeout 15 s (déjà en place pour les tours de A) étendu aux tours de B.
+- R3 : une seule voix disponible → pitch décalé (D14) ; aucune voix → lecture sans voix explicite.
+- R4 : l'utilisateur quitte pendant un compte à rebours ou une lecture → tous les timers et `speechSynthesis.cancel()` sont annulés (nettoyage d'effet).
+- R5 : écoute terminée sans transcript → message, pas de boucle automatique (D4).
+- R5 bis : hésitation au milieu d'une phrase longue → le délai de 2 s peut encore couper trop tôt ; valeur à ajuster après essais (D-V13). Bruit ambiant sur iOS → seuil de niveau à calibrer, avec une durée maximale d'enregistrement de 30 s.
+- R6 : réponse IA avec nombre ≠ demandé, ou dialogue non alterné → normalisation (`enforceCount`, rôles dérivés des `speaker`).
+- R7 : JSON natif / ancien dialogue (A = IA en premier) → respecté tel quel si `role` présent ; sinon règles par défaut A = utilisateur. Le choix « Je joue : B » reproduit l'ancien comportement.
+- R8 : `Espace` pendant la lecture d'un tour de B → ignoré (pas de micro).
+- R9 : conflit avec les raccourcis du navigateur/Tauri : combinaisons avec Ctrl/Cmd/Alt jamais interceptées.
+- R10 : clavier en cours de génération IA : les raccourcis d'accueil sont inactifs tant que `isGeneratingChallenges`.
+- R11 : thème contenant des instructions → traité comme donnée (délimiteurs, longueur limitée).
 
 ---
 
 ## 6. Plan de tests
 
-**Automatisés (vitest)**
-- `sourceImportUtils` : 75 phrases max, `ignored` correct pour 76 / 200 phrases, constante utilisée.
-- `usePronunciationCoach` : `skipChallenge`, `sessionResults`, `repeatWeakest`, fin de session → récap (plus de reset silencieux), remplacement du score à la répétition.
-- `useAutoReadMode` : séquence TTS→micro (timers simulés), annulation au démontage, timeout TTS (R2).
-- `celebrate` : appelle `canvas-confetti` si score ≥ 90, rien si `prefers-reduced-motion`.
-- `useStudyContentStore` : persistance/réhydratation de `savedSourceContents` ; dédoublonnage.
-- `syncService` / push-pull : fusion par `id`, cloud vide n'écrase pas le local (R7).
-- `PronunciationRecap` : affichage moyenne, pires phrases, absence de bouton si tout ≥ 70.
+**Automatisés (vitest)** — compléter `test/hooks/useAutoReadMode.test.ts`, `test/hooks/usePronunciationCoach.test.ts`, `test/utils/pronunciationUtils.test.ts`, `test/components/*` existants :
+- Détection de silence : arrêt après 2 s sans nouveau transcript, après 6 s sans rien, aucun arrêt automatique en mode manuel.
+- `useAutoReadMode` : décompte 2 s (score ≥ 70) / 4 s (< 70) puis `onAdvance` ; annulation par Réessayer/Pause/Quitter ; relance de la séquence après « Réessayer » (`attempt`) ; tour de B → TTS puis avance ; timeout 15 s ; nettoyage au démontage.
+- `usePronunciationShortcuts` : actions par touche, ignoré dans un `input`, ignoré avec Ctrl/Cmd, insensible à la casse.
+- `pronunciationUtils` : `buildChallengesUserPrompt` (thème vide/rempli, 4 difficultés, 4 nombres, thème encadré), `buildDialogueUserPrompt`, `getTurnRole` (A=user, B=user, `role` explicite prioritaire), `enforceCount`, rôles par défaut A = user dans `validatePronunciationContent` et dans l'import natif.
+- `usePronunciationCoach` : options transmises au prompt, difficulté forcée (D22), `retryLastGeneration` rejoue les mêmes options, toast si nombre différent.
+- `useDialogueVoices` : choix d'une voix différente, repli pitch, mémorisation par langue.
+- `PronunciationCoachView` / `PronunciationRecap` : panneaux de réglage, `<kbd>`, focus du bouton principal, total du récap en dialogue.
 
 **Manuels (matrice)**
 
-| Scénario | Web (Vercel) | Tauri release |
-|----------|:-:|:-:|
-| Cartouche 3 identique aux autres (clair/sombre) | ☐ | ☐ |
-| Mode auto activé : TTS → micro → score, sur 3 phrases | ☐ | ☐ |
-| Mode auto désactivé : comportement inchangé | ☐ | ☐ |
-| Import .md de 80 phrases → 75 retenues, 5 ignorées | ☐ | ☐ |
-| « Passer » sur 2 phrases, récap les compte | ☐ | ☐ |
-| Confettis ≥ 90, alerte < 50 | ☐ | ☐ |
-| Récap + « Répéter les plus faibles » | ☐ | ☐ |
-| Sauvegarde source .md → visible dans Sources | ☐ | ☐ |
-| **Fermer/rouvrir l'appli** → source et session shadowing toujours là | ☐ | ☐ |
-| Connexion sur un 2ᵉ appareil → les éléments sont synchronisés | ☐ | ☐ |
-| Hors ligne puis retour en ligne | ☐ | ☐ |
-| Mise à jour Tauri (3.3.2 → 3.3.3) : données conservées | — | ☐ |
+| Scénario | Web | Tauri macOS | iPhone PWA |
+|----------|:-:|:-:|:-:|
+| Défis : thème « Restaurant », 5 phrases, difficulté Difficile | ☐ | ☐ | ☐ |
+| Défis : progressive 20 phrases (pas de troncature) | ☐ | ☐ | ☐ |
+| Dialogue Court/Moyen/Long/Très long → nombre de répliques | ☐ | ☐ | ☐ |
+| Dialogue : A bleu / B rouge, voix B différente | ☐ | ☐ | ☐ |
+| Dialogue : B lu seul puis A suivant, mode auto OFF | ☐ | ☐ | ☐ |
+| Mode auto : phrase → score → phrase suivante sans clic | ☐ | ☐ | ☐ |
+| Mode auto : « Réessayer » pendant le décompte | ☐ | ☐ | ☐ |
+| Mode auto : dernière phrase → récap | ☐ | ☐ | ☐ |
+| Aucun son détecté : message, pas de boucle | ☐ | ☐ | ☐ |
+| Clavier seul : accueil → génération → exercice → récap (sans souris) | ☐ | ☐ | — |
+| Clavier : QWERTY et AZERTY | ☐ | ☐ | — |
+| Lecteur d'écran/focus visible (navigation Tab) | ☐ | ☐ | — |
 
 ---
 
 ## 7. Checklist des tâches
 
 ### A. Préparation
-- [x] A1. Valider les décisions du §8 (Daniel).
-- [x] A2. Créer la branche `feature/modif3-prononciation` depuis la branche principale à jour.
-- [x] A3. Lancer `npm test` et `npm run build:web` : référence verte avant modification.
-- [x] A4. **Diagnostic point 8 (avant tout code)** : reproduire la perte en release ET en web ; inspecter IndexedDB `studeo-study-content-storage` (Safari/WebKit Inspector) avant/après fermeture ; départager H-a … H-f (§1.2) ; consigner le résultat dans ce fichier (§10).
+- [x] A1. Valider les décisions du §8 (Daniel, 24/12/2026).
+- [x] A2. Créer la branche `feature/modif4-coach-prononciation` depuis la branche principale à jour.
+- [x] A3. `npm test` + `npm run build:web` : référence verte avant modification.
 
 ### B. Investigations complémentaires
-- [x] B1. Localiser les usages actuels de `canvas-confetti` (CompletionScreen / gamification) pour réutiliser le même style.
-- [x] B2. Lire `useTTS` : disponibilité d'un callback de fin (`onend`) ; sinon prévoir l'extension.
-- [x] B3. Lire `useSpeechRecognition` : contraintes de démarrage automatique (geste utilisateur requis sur iOS/WebKit ?).
-- [x] B4. Relever dans le dashboard Supabase le schéma/convention des tables existantes (`saved_lessons`, `study_programs`) et le format des politiques RLS.
+- [ ] B1. Tester sur appareils le redémarrage rapide du micro et le niveau sonore de fond (Tauri macOS, iPhone PWA).
+- [x] B2. Vérifier la limite de tokens de sortie de `executeAIRequest` (20 défis, dialogue 24 répliques) → risque `RESPONSE_TRUNCATED` (Anthropic était limité à `max_tokens: 1024`, relevé à `4096`).
+- [ ] B3. Lister les voix disponibles sous Tauri macOS (WebKit) et iOS pour valider D14.
+- [x] B4. Vérifier si l'effet de vérification dans `LanguageLabScreen` reste fiable après « Réessayer » enchaîné (OK tant que `resetTranscript()` est appelé ; manque la gestion `!transcript`, traitée en D4).
 
-### C. Supabase (exécuté par Daniel dans le dashboard)
-- [x] C1. Finaliser le script `supabase/migrations/2026-12-22_saved_content.sql` selon B4 (aligné sur les conventions `syncService.ts`, à vérifier contre B4 avant exécution).
-- [x] C2. Exécuter le script (SQL Editor) sur le projet de **développement/prod selon l'environnement actuel** ; vérifier RLS activé.
-- [x] C3. Test manuel d'insertion/lecture avec un compte de test (un autre compte ne voit rien).
+### C. Prompts et utilitaires purs
+- [x] C1. Modifier `PRONUNCIATION_COACH_PROMPT` (nombre paramétrable, A = apprenant / B = interlocuteur, commence par A).
+- [x] C2. `buildChallengesUserPrompt`, `buildDialogueUserPrompt`, `enforceCount`, `getTurnRole` + tests.
+- [x] C3. Rôles par défaut A = utilisateur dans `validatePronunciationContent` et l'import natif de `generateFromSource` ; non-régression des JSON avec `role` explicite.
 
-### D. Types, store, services
-- [x] D1. `types.ts` : `SavedSourceContent`.
-- [x] D2. `useStudyContentStore` : slice + `partialize` + migration de version du store si nécessaire (`onRehydrateStorage` / `_hasHydrated` ajouté).
-- [x] D3. `useStudyContent` / `useAppCoordinator` : save / delete / rename.
-- [x] D4. `syncService` : fonctions get/sync pour sources et sessions shadowing (+ vocab/conv si D-V6).
-- [x] D5. `useCloudPush` / `useCloudPull` / `useCloudState` / `useCloudSync` : push, pull (fusion par `id`), auto-push, garde R7.
-- [x] D6. Corriger `resetAllData` selon D-V7.
+### D. Génération et état (`usePronunciationCoach`)
+- [x] D1. Options `ChallengeOptions`/`DialogueOptions`, préférences persistées, thème non mémorisé.
+- [x] D2. `lastGenerationRequest` avec options ; `retryLastGeneration` rejoue à l'identique.
+- [x] D3. Contrôle du nombre reçu + difficulté forcée + toast d'info.
+- [x] D4. Cas « écoute sans transcript » (`noSpeech`) exposé à la vue (avec correctif dans `LanguageLabScreen`).
 
-### E. Coach de prononciation
-- [x] E1. Cartouche 3 aligné (D1), icône `fa-file-import`.
-- [x] E2. `MAX_SOURCE_PHRASES = 75` + tests (D4).
-- [x] E3. Bouton « Passer » + `skipChallenge` (D5).
-- [x] E4. `sessionResults` + récap `PronunciationRecap` (D6, D8) ; supprimer le reset silencieux.
-- [x] E5. « Répéter les plus faibles ».
-- [x] E6. `celebrations.ts` : confettis + alertes + reduced-motion (D7).
-- [x] E7. `useAutoReadMode` + toggle persistant (D2, D3) ; nettoyer le commentaire obsolète « Auto-start will trigger via useEffect ».
+### E. Défis aléatoires (demande 5)
+- [x] E1. `ChallengeSettingsPanel` (thème + puces, nombre, difficulté).
+- [x] E2. Bouton renommé « Défis aléatoires » ; un seul panneau ouvert à la fois.
+- [x] E3. Brancher génération + tests.
 
-### F. Sources sauvegardées
-- [x] F1. Bouton « Sauvegarder cette source » dans le panneau prononciation (D10).
-- [x] F2. Même bouton dans l'import Shadowing.
-- [x] F3. Onglet « Sources » dans Mes Leçons & Programmes : liste, renommer, supprimer.
-- [x] F4. Navigation « S'entraîner » / « Utiliser dans Shadowing » avec payload pré-rempli (D11).
+### F. Dialogue (demandes 3 et 4)
+- [x] F1. `DialogueSettingsPanel` : sujet, niveau, **longueur**, « Je joue : A/B », voix de B.
+- [x] F2. `useTTS` : `pitch` ; `useDialogueVoices` ; transmettre `availableVoices`/`selectedVoice` depuis `LanguageLabScreen`.
+- [x] F3. `DialogueHistory` + badges A/B (couleur + icône + alignement).
+- [x] F4. Lecture automatique des tours de B puis passage au tour de A (`useAutoReadMode`, `speakAiTurns`).
+- [x] F5. Vérifier/corriger le total du récap en dialogue (répliques de l'utilisateur uniquement).
 
-### G. Correctif de persistance (point 8)
-- [x] G1. Appliquer le correctif correspondant à la cause trouvée en A4 (hydratation `onRehydrateStorage`, synchro Supabase multi-origines, sauvegarde directe `SavedSourceContent`).
-- [x] G2. Test de non-régression automatisé de la réhydratation du store.
+### G. Enchaînement automatique (demande 1)
+- [x] G0. Détection de fin de parole : natif (`useSilenceAutoStop`) et iOS (`autoStopOnSilence`), avec tests (D0).
+- [x] G1. `AutoAdvanceBar` + compte à rebours (2 s / 4 s) dans `useAutoReadMode`.
+- [x] G2. « Réessayer » : relance de la séquence (`attempt`), annulation du décompte ; bouton Pause.
+- [x] G3. Dernière phrase → récap automatique.
+- [x] G4. Accessibilité : `aria-live`, `prefers-reduced-motion`.
 
-### H. Tests
-- [x] H1. Écrire les tests automatisés du §6.
-- [x] H2. `npm test` vert ; `npm run build:web` et `tsc` sans erreur.
-- [ ] H3. Matrice manuelle du §6 (web + release).
-- [x] H4. Relecture finale : aucune valeur sensible (URL/clé Supabase, `.env`) dans le code ajouté ou les docs.
+### H. Clavier (demande 2)
+- [x] H1. `usePronunciationShortcuts` + table du §3.2.
+- [x] H2. Focus initial du bouton principal à chaque état ; `focus-visible` ; `aria-keyshortcuts`.
+- [x] H3. `<kbd>` sur les boutons (masqués en tactile) + bulle d'aide `ShortcutsHelp` (bouton visible, touche `?`, ouverture à la première visite).
+- [x] H4. Appliquer aux écrans : accueil, panneaux de réglage, panneau source, exercice (défis et dialogue), récap.
 
-### I. Validation + GO
-- [x] I1. Mise à jour de `package.json`/`tauri.conf.json`/`Cargo.toml` (version 3.3.3 selon D-V9).
-- [x] I2. **GO #1 (Daniel)** : revue du résultat en local.
+### I. Tests
+- [x] I1. Écrire/mettre à jour les tests automatisés du §6.
+- [x] I2. `npm test` vert ; `npm run build:web` et `tsc` sans erreur.
+- [ ] I3. Matrice manuelle du §6 (web, Tauri macOS, iPhone PWA).
+- [x] I4. Relecture finale : aucune valeur sensible (URL/clé Supabase, `.env`) dans le code ou les docs.
 
-### J. Déploiement GitHub + Vercel
-- [x] J1. Commit(s) fichier par fichier (`git add <fichier>`, jamais `git add -A`).
-- [x] J2. Push de la branche → preview Vercel ; vérifier la synchro Supabase sur la preview.
-- [x] J3. Fusion → production Vercel ; smoke test.
+### J. Validation + GO
+- [x] J1. Mettre à jour la version (`npm run update:version` → 3.3.4 selon D-V12).
+- [ ] J2. **GO #1 (Daniel)** : revue locale.
 
-### K. Release Tauri
-- [x] K1. **GO #2 (Daniel)** avant release.
-- [x] K2. `scripts/deploy-update.sh 3.3.3` (macOS aarch64, signature `~/.tauri/studeo.key`, `releases/latest.json`).
-- [x] K3. Ne pas poser de tag `v*` tant que `release.yml` n'est pas neutralisé (`release.yml` déjà limité à `workflow_dispatch`).
-- [ ] K4. Vérifier la mise à jour automatique depuis 3.3.2 et la conservation des données (matrice §6).
+### K. Déploiement GitHub + Vercel
+- [x] K1. Commits fichier par fichier (`git add <fichier>`, jamais `git add -A`).
+- [ ] K2. Push de la branche → preview Vercel ; vérifier le coach sur la preview.
+- [ ] K3. Fusion → production Vercel ; smoke test.
+
+### L. Release Tauri
+- [ ] L1. **GO #2 (Daniel)** avant release.
+- [ ] L2. `scripts/deploy-update.sh 3.3.4` (macOS aarch64, signature `~/.tauri/studeo.key`, `releases/latest.json`).
+- [ ] L3. Pas de tag `v*` tant que `release.yml` n'est pas neutralisé.
+- [ ] L4. Vérifier la mise à jour automatique depuis 3.3.3.
 
 ---
 
 ## 8. Décisions à valider et hypothèses
 
-Valeurs **par défaut** retenues si Daniel répond « OK » :
+Décisions **validées** le 24/12/2026 :
 
 | Id | Question | Défaut proposé |
 |----|----------|----------------|
-| D-V1 | « Présentation » (point 8) = **« prononciation »** (erreur de dictée) ? | Oui (**hypothèse**) |
-| D-V2 | Seuils : confettis ≥ 90, alerte < 50, « faible » = < 70 | Oui |
-| D-V3 | Récap : « pires » = les 5 plus basses sous 70 | Oui |
-| D-V4 | Texte sauvegardé : intégral jusqu'à 1 Mo (et non tronqué à 5 000 caractères) | Intégral |
-| D-V5 | Attente exacte pour « garder le .md » : sauvegarder **le texte source** réutilisable (nouvel onglet Sources), en plus des sessions shadowing | Oui |
-| D-V6 | Étendre la synchro Supabase aussi aux listes de vocabulaire et sessions de conversation (même lacune) | Oui |
-| D-V7 | `resetAllData` efface aussi sources, sessions shadowing, vocab, conversations | Oui |
-| D-V8 | Mode auto : délai 400 ms entre fin du TTS et micro ; arrêt si aucun son détecté ; préférence mémorisée, désactivée par défaut | Oui |
-| D-V9 | Numéro de version | 3.3.3 |
-| D-V10 | Une répétition remplace le score précédent (pas d'historique des tentatives) | Oui |
+| D-V1 | **Qui est A et B ?** Ta phrase (« interlocuteur B dit la réponse automatiquement, puis la phrase suivante de A ») suppose A = utilisateur, B = voix automatique. Aujourd'hui c'est l'inverse (A = IA en premier). **Confirmé.** | A = utilisateur (commence), B = auto ; option « Je joue : A/B » |
+| D-V2 | La réplique de B est lue automatiquement **même si le mode auto est désactivé** (sinon elle ne se lirait jamais seule) | Oui |
+| D-V3 | Délai avant passage à la phrase suivante : 2 s (≥ 70), 4 s (< 70), annulable par Réessayer ou Pause | Oui |
+| D-V4 | « Réessayer » en mode auto relit d'abord le modèle puis relance le micro | Oui |
+| D-V5 | Aucun son détecté : pas de relance auto en boucle | Oui |
+| D-V6 | Raccourcis : `Espace` micro, `L` lire, `Entrée`/`→` suivant, `R` réessayer, `P` passer/pause, `Échap` quitter, `D`/`O`/`C`/`A` à l'accueil | Oui (lettres uniquement, compatible AZERTY) |
+| D-V7 | Longueurs de dialogue en échanges : 3 / **5** / 8 / 12 | Oui |
+| D-V8 | Défis : nombre 5 / **10** / 15 / 20 ; difficulté Facile / Moyen / Difficile / **Progressive** ; thème libre + puces | Oui |
+| D-V9 | Couleurs : A bleu, B rouge (+ icônes + libellés + alignement) | Oui |
+| D-V10 | Historique compact des 3 dernières répliques en dialogue | Oui |
+| D-V11 | Étendre nombre/difficulté à la génération « depuis mes contenus » (mode IA, aujourd'hui fixe à 10) | Non (hors périmètre) |
+| D-V12 | Numéro de version | 3.3.4 |
+| D-V13 | En mode auto, le micro se coupe après 2 s de silence (6 s si rien n'est entendu) | Oui |
 
-**Hypothèses non vérifiées** : cause réelle de la perte de données (§1.2) ; comportement de `useTTS.onend` ; conventions exactes des tables Supabase existantes (schéma non visible depuis le dépôt).
-
----
-
-## 9. Dette technique constatée (hors périmètre, à ne pas traiter ici)
-
-- `services/supabaseClient.ts` : valeurs de repli codées en dur pour l'URL et la clé anon → à retirer au profit des variables d'environnement seules.
-- Aucun schéma SQL versionné dans le dépôt (d'où le dossier `supabase/migrations/` proposé).
-- `resetAllData` incomplet (D-V7).
-- Plafonds de listes hétérogènes (`slice(0,100)`, `slice(0,50)`, 20 leçons) sans message utilisateur.
+**Hypothèses non vérifiées** : capacité réelle des voix (nombre, genre) sous Tauri macOS et iOS ; limite de tokens de sortie pour 20 défis / 24 répliques ; autorisation du démarrage automatique du micro après un TTS sur iOS sans nouveau geste.
 
 ---
 
-## 10. Journal de diagnostic (à remplir à l'étape A4)
+## 9. Dette technique constatée (hors périmètre)
 
-_Cause identifiée :_
-1. **H-a (Origines différentes + absence de synchro Supabase) — CONFIRMÉE :** `useStudyContentStore` persiste `savedShadowingSessions` (ainsi que `savedVocabLists` et `savedConvSessions`) uniquement en IndexedDB locale (`studeo-study-content-storage`), isolée par origine (`http://localhost:1420` vs `tauri://localhost` vs Vercel). `syncService.ts` / `useCloudPull.ts` / `useCloudPush.ts` ne synchronisent aucun de ces types vers Supabase.
-2. **H-e (Attente ≠ comportement : fichier `.md` vs session) — CONFIRMÉE :** `ShadowingLabTab.tsx` (l. 655–680) ne propose « Sauvegarder dans Mes Leçons » qu'à l'écran de fin de session et sauvegarde uniquement les phrases de la session (`SavedShadowingSession`), jamais le texte brut du `.md`.
-3. **H-c (Course d'hydratation async `idb-keyval`) — RISQUE RÉEL :** `useStudyContentStore` n'a pas de callback `onRehydrateStorage` ni d'indicateur d'hydratation ; une lecture/fermeture immédiate autour d'une écriture `idb-keyval` asynchrone peut rater l'état hydraté.
-4. **H-d / H-f — INFIRMÉES dans le code :** `useCurriculum` ne masque les sessions que si un tuteur est explicitement filtré, et `useCloudPull` ne touche pas `savedShadowingSessions` même en mode `force`.
-5. **Constat complémentaire :** `resetAllData` (`useAppCoordinator.ts` l. 804–818) oublie de vider `savedConvSessions`, `savedVocabLists` et `savedShadowingSessions`.
-
-_Preuves (code lu) :_
-- `stores/useStudyContentStore.ts` (l. 1–98) : `persist` + `idb-keyval`, sans `onRehydrateStorage`.
-- `services/syncService.ts` (l. 1–247) & `hooks/cloud-sync/useCloudPull.ts` : seules `profiles`, `flashcard_sets`, `study_programs`, `saved_lessons`, `chat_sessions` sont synchronisées.
-- `components/ShadowingLabTab.tsx` (l. 655–680) : sauvegarde `SavedShadowingSession` en fin de session uniquement.
-
-_Correctif retenu :_
-- Ajouter `SavedSourceContent` + sauvegarde directe du `.md` / transcript / JSON (D9/D10).
-- Ajouter `onRehydrateStorage` / `_hasHydrated` sur `useStudyContentStore` (G1/G2).
-- Ajouter les tables Supabase + synchro `syncService` / `useCloudPush` / `useCloudPull` avec fusion par `id` et garde R7 (C1–C3, D4–D5).
-- Mettre à jour `resetAllData` (D6).
+- Le récap compte les répliques IA dans le total en dialogue (corrigé ici en F5).
+- Pas de message quand l'écoute ne produit aucun transcript (traité ici, D4).
+- `services/supabaseClient.ts` : valeurs de repli codées en dur (à retirer au profit des variables d'environnement ; ne jamais recopier ces valeurs dans un document).
+- Prompt système du coach contenant des valeurs en dur (10 phrases) → paramétré ici ; vérifier les autres prompts qui l'utilisent.

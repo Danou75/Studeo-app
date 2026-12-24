@@ -372,7 +372,10 @@ const useNativeSpeechRecognition = (language: string = 'fr-FR') => {
  *
  * En Safari/Chrome normal sur Mac/Android → comportement natif inchangé.
  */
-export const useSpeechRecognition = (language: string = 'fr-FR') => {
+export const useSpeechRecognition = (
+  language: string = 'fr-FR',
+  options?: { autoStopOnSilence?: boolean }
+) => {
   // Rule of Hooks: hooks must be called at the top level
   const { config } = useAIConfig();
   const { showToast } = useToast();
@@ -415,6 +418,7 @@ export const useSpeechRecognition = (language: string = 'fr-FR') => {
     language,
     apiKey,
     onError: handleTranscriptionError,
+    autoStopOnSilence: options?.autoStopOnSilence,
   });
 
   // startListening iOS — tenter directement (le serveur Vercel a VITE_GEMINI_API_KEY en secours)

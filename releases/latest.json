@@ -1,11 +1,11 @@
 {
-  "version": "3.3.3",
-  "notes": "Coach de prononciation : mode lecture auto, bouton Passer, récapitulatif et confettis, limite 75 phrases, onglet Sources sauvegardées et synchro Supabase",
-  "pub_date": "2026-12-22T15:43:48Z",
+  "version": "3.3.4",
+  "notes": "Coach de prononciation : enchaînement automatique avec compte à rebours et détection de silence, raccourcis clavier complets, dialogue A/B différencié avec lecture auto de B et voix distincte, réglages des défis et longueur du dialogue",
+  "pub_date": "2026-12-24T10:13:08Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRDFIVHpzbUFlVWIxVStwKzJvM29iWkpXWS9sWjlZaHRZR1ArS2Y5eDBiSDZPbmJFTFplNEFaRTBHcThabXpmK1dDYWhmcDRORjNYKzdqdG1xZVY4d3B6M01IZ3BVV3dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTU0MjE5CWZpbGU6U3R1ZGVvQXBwLmFwcC50YXIuZ3oKZXlUTzE5R3FZaWlCYUN2Z2xlT2dUbURJcG93Qk0yR3VWSCtGMERWTVo5UzNZa3pTemJiM2RiMHJZaFBXQk13cXZqVSt5SVFuUW9pa21DUlJjRlFDQ1E9PQo=",
-      "url": "https://github.com/Danou75/Studeo-app/releases/download/v3.3.3/StudeoApp.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRDFIVHpzbUFlVVhpa0czbk9Kd1JRalR6NHEvdDNlZElhUVU3ekgydnAzMTVvVHdlbzRndTZ1Z2JKMWFSVEM5NVE2N052bk1pSlJNVkxGNDBqcURGN1lzSVR0NnFhaVFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTA3MTgwCWZpbGU6U3R1ZGVvQXBwLmFwcC50YXIuZ3oKc0MyKzNCL1V0SmRwdVowUjJlN01SVFBnWm9DazZkTWxLSFFpNXVMUk93Zlk1UTdDRXN6dDV5QW12K0ltZllWd2FiM2dZMnk3M08rc0V6cjllVlFnQlE9PQo=",
+      "url": "https://github.com/Danou75/Studeo-app/releases/download/v3.3.4/StudeoApp.app.tar.gz"
     }
   }
 }

@@ -6,6 +6,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { FloatingHeaderToggle } from './ui/FloatingHeaderToggle';
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import { useTTS } from '../hooks/useTTS';
+import { useLocalStorage } from '../hooks/useLocalStorage';
 import { ChatMessage, generateLabResponse } from '../services/conversationService';
 import { useAIConfig } from '../contexts/AIConfigContext';
 import { useToast } from '../contexts/ToastContext';
@@ -111,6 +112,7 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
     // TTS & Speech — pass tutor.id so each professor keeps its own voice preference
     const { speak, availableVoices, selectedVoice, setSelectedVoice } = useTTS(activeLang, tutor?.id);
     const [showVoicePanel, setShowVoicePanel] = useState(false);
+    const [pronunAutoMode, setPronunAutoMode] = useLocalStorage<boolean>('pronunciation_auto_mode', false);
     
     // We only need speech recognition for the active screen
     const { 
@@ -119,7 +121,9 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
         startListening, 
         stopListening, 
         resetTranscript 
-    } = useSpeechRecognition(activeLang);
+    } = useSpeechRecognition(activeLang, {
+        autoStopOnSilence: labMode === 'pronunciation' && pronunAutoMode,
+    });
 
     // Link transcript to draft message — fire on ANY transcript change
     // (covers both native webkitSpeechRecognition and iOS PWA MediaRecorder fallback
@@ -135,8 +139,13 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
             prevListeningStatusRef.current === 'listening' ||
             prevListeningStatusRef.current === 'processing';
         const isNowIdle = listeningStatus === 'idle';
-        if (wasActive && isNowIdle && transcript && labMode === 'pronunciation') {
-            pronunModeProps.verifyPronunciation(transcript);
+        if (wasActive && isNowIdle && labMode === 'pronunciation') {
+            if (transcript && transcript.trim().length > 0) {
+                pronunModeProps.setNoSpeech(false);
+                pronunModeProps.verifyPronunciation(transcript);
+            } else {
+                pronunModeProps.setNoSpeech(true);
+            }
         }
         prevListeningStatusRef.current = listeningStatus;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -508,9 +517,13 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
                     transcript={transcript}
                     resetTranscript={resetTranscript}
                     speak={speak}
+                    availableVoices={availableVoices}
+                    selectedVoice={selectedVoice}
                     t={t as any}
                     onNavigateToSettings={onNavigateToSettings}
                     tutorId={tutor?.id}
+                    autoMode={pronunAutoMode}
+                    setAutoMode={setPronunAutoMode}
                     savedSourceContents={savedSourceContents}
                     onSaveSourceContent={onSaveSourceContent}
                     initialSourceContent={initialLabMode === 'pronunciation' ? initialSourceContent : undefined}

@@ -137,7 +137,7 @@ describe('usePronunciationCoach — succès', () => {
         expect(result.current.pronunciationChallenges[0].text).toBe('Bonjour');
     });
 
-    it('JSON natif coach dialogue sans role : alternance ai/user et speaker A/B (H3)', async () => {
+    it('JSON natif coach dialogue sans role : alternance user/ai et speaker A/B (Modif 4 / D12)', async () => {
         const { result } = renderCoach();
 
         await act(async () => {
@@ -153,7 +153,7 @@ describe('usePronunciationCoach — succès', () => {
 
         expect(mockExecuteAIRequest).not.toHaveBeenCalled();
         expect(result.current.pronunciationType).toBe('dialogue');
-        expect(result.current.pronunciationChallenges.map((c) => c.role)).toEqual(['ai', 'user', 'ai']);
+        expect(result.current.pronunciationChallenges.map((c) => c.role)).toEqual(['user', 'ai', 'user']);
         expect(result.current.pronunciationChallenges.map((c) => c.speaker)).toEqual(['A', 'B', 'A']);
     });
 
@@ -504,7 +504,7 @@ describe('usePronunciationCoach — Réessayer', () => {
         const firstUserMsg = mockExecuteAIRequest.mock.calls[0][0][1].content;
         const secondUserMsg = mockExecuteAIRequest.mock.calls[1][0][1].content;
         expect(firstUserMsg).toBe(secondUserMsg);
-        expect(secondUserMsg).toContain('Dialogue');
+        expect(secondUserMsg).toContain('échanges');
         expect(result.current.pronunciationType).toBe('dialogue');
     });
 
@@ -645,5 +645,36 @@ describe('usePronunciationCoach — récap, skip et répétition des plus faible
         expect(result.current.currentChallengeIndex).toBe(0);
         expect(result.current.pronunciationChallenges).toHaveLength(1);
         expect(result.current.pronunciationChallenges[0].text).toBe('Deuxième phrase.');
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Modif 4 — Options de génération (D22 : difficulté forcée, nombre)
+// ---------------------------------------------------------------------------
+
+describe('usePronunciationCoach — options de génération (Modif 4)', () => {
+    it('force la difficulté et affiche un toast si le nombre reçu est inférieur au demandé', async () => {
+        mockExecuteAIRequest.mockResolvedValueOnce(
+            JSON.stringify({
+                type: 'challenges',
+                content: [
+                    { text: 'One.', difficulty: 'easy' },
+                    { text: 'Two.', difficulty: 'medium' },
+                ],
+            })
+        );
+        const { result } = renderCoach();
+
+        await act(async () => {
+            await result.current.generatePronunciationChallenges('challenges', {
+                theme: 'Voyage',
+                count: 5,
+                difficulty: 'hard',
+            });
+        });
+
+        expect(result.current.pronunciationChallenges).toHaveLength(2);
+        expect(result.current.pronunciationChallenges.every((c) => c.difficulty === 'hard')).toBe(true);
+        expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('2 défis au lieu de 5'), 'info');
     });
 });

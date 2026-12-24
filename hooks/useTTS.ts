@@ -108,7 +108,7 @@ export const useTTS = (langCode: string = 'fr-FR', tutorId?: string | null) => {
         text: string,
         rate: number = 0.9,
         voice: SpeechSynthesisVoice | null = null,
-        options?: { onEnd?: () => void; onError?: () => void }
+        options?: { onEnd?: () => void; onError?: () => void; pitch?: number }
     ) => {
         window.speechSynthesis.cancel();
         
@@ -151,6 +151,9 @@ export const useTTS = (langCode: string = 'fr-FR', tutorId?: string | null) => {
         }
         
         utterance.rate = rate;
+        if (options?.pitch !== undefined) {
+            utterance.pitch = options.pitch;
+        }
 
         if (options?.onEnd) {
             utterance.onend = () => options.onEnd?.();

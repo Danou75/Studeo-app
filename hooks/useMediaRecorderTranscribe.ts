@@ -75,6 +75,8 @@ interface UseMediaRecorderTranscribeOptions {
   onTranscript?: (text: string) => void;
   onError?: (err: string) => void;
   onStatusChange?: (status: SpeechRecognitionStatus) => void;
+  /** Mode auto uniquement : arrête l'enregistrement après silence (D0 / R5 bis). */
+  autoStopOnSilence?: boolean;
 }
 
 /**
@@ -92,6 +94,7 @@ export function useMediaRecorderTranscribe({
   onTranscript,
   onError,
   onStatusChange,
+  autoStopOnSilence = false,
 }: UseMediaRecorderTranscribeOptions = {}) {
   const [status, setStatus] = useState<SpeechRecognitionStatus>('idle');
   const [transcript, setTranscript] = useState<string>('');
@@ -100,6 +103,19 @@ export function useMediaRecorderTranscribe({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
+  const silenceRafRef = useRef<number | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+
+  const stopSilenceMonitor = useCallback(() => {
+    if (silenceRafRef.current !== null) {
+      cancelAnimationFrame(silenceRafRef.current);
+      silenceRafRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+  }, []);
   // Ref pour toujours lire la valeur COURANTE de apiKey dans le handler onstop
   // (useCallback mémorise la closure — sans ref, apiKey serait stale si la config
   //  se charge de façon asynchrone après le premier render du hook).
@@ -272,6 +288,7 @@ export function useMediaRecorderTranscribe({
 
       recorder.onerror = (e: Event) => {
         console.error('[MediaRecorder Fallback] Recorder error:', e);
+        stopSilenceMonitor();
         streamRef.current?.getTracks().forEach(t => t.stop());
         handleError('Erreur lors de l\'enregistrement audio.');
       };
@@ -281,22 +298,81 @@ export function useMediaRecorderTranscribe({
       updateStatus('listening');
       console.log('[MediaRecorder Fallback] Recording started');
 
+      // Détection de silence Web Audio (iOS fallback, mode auto uniquement — D0 / R5 bis)
+      if (autoStopOnSilence && typeof AudioContext !== 'undefined' && streamRef.current) {
+        try {
+          const ctx = new AudioContext();
+          audioCtxRef.current = ctx;
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 512;
+          const source = ctx.createMediaStreamSource(streamRef.current);
+          source.connect(analyser);
+          const data = new Uint8Array(analyser.fftSize);
+
+          const startTime = Date.now();
+          let lastVoiceTime = startTime;
+          let heardSpeech = false;
+          const SILENCE_AFTER_SPEECH_MS = 2000;
+          const NO_SPEECH_TIMEOUT_MS = 6000;
+          const MAX_DURATION_MS = 30000;
+          const RMS_THRESHOLD = 0.025;
+
+          const tick = () => {
+            if (!mediaRecorderRef.current || mediaRecorderRef.current.state !== 'recording') {
+              stopSilenceMonitor();
+              return;
+            }
+            analyser.getByteTimeDomainData(data);
+            let sum = 0;
+            for (let i = 0; i < data.length; i++) {
+              const v = (data[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / data.length);
+            const now = Date.now();
+
+            if (rms > RMS_THRESHOLD) {
+              heardSpeech = true;
+              lastVoiceTime = now;
+            }
+
+            const elapsed = now - startTime;
+            const silentMs = now - lastVoiceTime;
+            if (
+              elapsed >= MAX_DURATION_MS ||
+              (heardSpeech && silentMs >= SILENCE_AFTER_SPEECH_MS) ||
+              (!heardSpeech && elapsed >= NO_SPEECH_TIMEOUT_MS)
+            ) {
+              stopSilenceMonitor();
+              mediaRecorderRef.current.stop();
+              return;
+            }
+            silenceRafRef.current = requestAnimationFrame(tick);
+          };
+          silenceRafRef.current = requestAnimationFrame(tick);
+        } catch (err) {
+          console.warn('[MediaRecorder] Silence detection unavailable:', err);
+        }
+      }
+
     } catch (permErr: any) {
       console.error('[MediaRecorder Fallback] Permission error:', permErr);
+      stopSilenceMonitor();
       if (permErr.name === 'NotAllowedError' || permErr.name === 'PermissionDeniedError') {
         handleError('Accès au microphone refusé. Vérifiez les permissions dans Réglages > Safari (ou Chrome).');
       } else {
         handleError(`Impossible d'accéder au microphone : ${permErr.message}`);
       }
     }
-  }, [language, onTranscript, handleError, updateStatus]);
+  }, [language, onTranscript, handleError, updateStatus, autoStopOnSilence, stopSilenceMonitor]);
 
   const stopListening = useCallback(() => {
+    stopSilenceMonitor();
     if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
       console.log('[MediaRecorder Fallback] Stopping recording...');
       mediaRecorderRef.current.stop(); // Déclenche onstop → transcription
     }
-  }, []);
+  }, [stopSilenceMonitor]);
 
   const resetTranscript = useCallback(() => {
     setTranscript('');

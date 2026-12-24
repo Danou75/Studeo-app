@@ -1,18 +1,35 @@
 import { useState, useRef } from 'react';
 import {
     PronunciationChallenge,
+    ChallengeOptions,
+    DialogueOptions,
     calculateSimilarity,
     buildSourceUserPrompt,
+    buildChallengesUserPrompt,
+    buildDialogueUserPrompt,
+    enforceCount,
     mapShadowingPhrasesToChallenges,
     extractJsonObject,
     validatePronunciationContent,
 } from '../pronunciationUtils';
+import { useLocalStorage } from '../../../hooks/useLocalStorage';
 import { splitIntoSentencesDetailed } from '../../language-lab/sourceImportUtils';
 import { executeAIRequest, ChatMessage, resolveConfig, AIRequestError } from '../../../services/conversationService';
 import { PRONUNCIATION_COACH_PROMPT } from '../../../constants/tutorPrompts';
 import { toUserFacingError, classifyAIError, sanitizeTechnicalDetails, UserFacingError, AIErrorCode } from '../../../services/aiErrorMessages';
 import type { SourcePayload } from '../../language-lab/hooks/usePronunciationSource';
 import type { PronunciationSessionResult } from '../../language-lab/PronunciationRecap';
+
+export interface ChallengePrefs {
+    count: 5 | 10 | 15 | 20;
+    difficulty: 'easy' | 'medium' | 'hard' | 'progressive';
+}
+
+export interface DialoguePrefs {
+    exchanges: 3 | 5 | 8 | 12;
+    userSpeaker: 'A' | 'B';
+    level: 'beginner' | 'intermediate' | 'advanced';
+}
 
 interface UsePronunciationCoachProps {
     activeLang: string;
@@ -26,21 +43,41 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
     const [currentChallengeIndex, setCurrentChallengeIndex] = useState(0);
     const [pronunciationResult, setPronunciationResult] = useState<{score: number, feedback: string} | null>(null);
     const [isGeneratingChallenges, setIsGeneratingChallenges] = useState(false);
+
+    // Préférences persistées (D23) — thème/sujet non mémorisés
+    const [challengePrefs, setChallengePrefs] = useLocalStorage<ChallengePrefs>(
+        'pronunciation_challenge_prefs',
+        { count: 10, difficulty: 'progressive' }
+    );
+    const [dialoguePrefs, setDialoguePrefs] = useLocalStorage<DialoguePrefs>(
+        'pronunciation_dialogue_prefs',
+        { exchanges: 5, userSpeaker: 'A', level: 'intermediate' }
+    );
+
+    const [challengeTheme, setChallengeTheme] = useState('');
+    const [showChallengeSettings, setShowChallengeSettings] = useState(false);
     const [dialogueTopic, setDialogueTopic] = useState("");
-    const [dialogueLevel, setDialogueLevel] = useState<'beginner' | 'intermediate' | 'advanced'>('intermediate');
     const [showTopicInput, setShowTopicInput] = useState(false);
+
     const [generationError, setGenerationError] = useState<UserFacingError | null>(null);
     const [sessionResults, setSessionResults] = useState<PronunciationSessionResult[]>([]);
     const [sessionFinished, setSessionFinished] = useState(false);
+    const [noSpeech, setNoSpeech] = useState(false);
+
+    const dialogueLevel = dialoguePrefs.level;
+    const setDialogueLevel = (level: DialoguePrefs['level']) =>
+        setDialoguePrefs((prev) => ({ ...prev, level }));
 
     const clearGenerationError = () => setGenerationError(null);
+    const clearNoSpeech = () => setNoSpeech(false);
 
     /**
-     * Mémorise la dernière demande de génération pour permettre l'action "Réessayer".
-     * Peut être une demande de défis aléatoires, de dialogue, ou depuis une source importée.
+     * Mémorise la dernière demande de génération (avec ses options) pour permettre
+     * l'action "Réessayer" à l'identique (D24).
      */
     type LastGenerationRequest =
-        | { kind: 'challenges' | 'dialogue'; mode: 'challenges' | 'dialogue' }
+        | { kind: 'challenges'; mode: 'challenges'; options: ChallengeOptions }
+        | { kind: 'dialogue'; mode: 'dialogue'; options: DialogueOptions }
         | { kind: 'source'; mode: 'ai' | 'as-is'; payload: SourcePayload };
 
     const lastGenerationRequest = useRef<LastGenerationRequest | null>(null);
@@ -49,8 +86,10 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
         if (!lastGenerationRequest.current) return;
         setIsGeneratingChallenges(true);
         const req = lastGenerationRequest.current;
-        if (req.kind === 'challenges' || req.kind === 'dialogue') {
-            await generatePronunciationChallenges(req.mode);
+        if (req.kind === 'challenges') {
+            await generatePronunciationChallenges('challenges', req.options);
+        } else if (req.kind === 'dialogue') {
+            await generatePronunciationChallenges('dialogue', req.options);
         } else if (req.kind === 'source') {
             await generateFromSource(req.mode, req.payload);
         }
@@ -107,27 +146,47 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
         return null;
     };
 
-    const generatePronunciationChallenges = async (mode: 'challenges' | 'dialogue' = 'challenges') => {
+    const generatePronunciationChallenges = async (
+        mode: 'challenges' | 'dialogue' = 'challenges',
+        explicitOptions?: ChallengeOptions | DialogueOptions
+    ) => {
         setIsGeneratingChallenges(true);
         setPronunciationChallenges([]);
         setSessionResults([]);
         setSessionFinished(false);
+        setNoSpeech(false);
         setGenerationError(null);
-        lastGenerationRequest.current = { kind: mode, mode };
+
+        const resolvedChallengeOpts: ChallengeOptions =
+            mode === 'challenges' && explicitOptions && 'difficulty' in explicitOptions
+                ? explicitOptions
+                : {
+                    theme: challengeTheme.trim() || undefined,
+                    count: challengePrefs.count,
+                    difficulty: challengePrefs.difficulty,
+                };
+
+        const resolvedDialogueOpts: DialogueOptions =
+            mode === 'dialogue' && explicitOptions && 'exchanges' in explicitOptions
+                ? explicitOptions
+                : {
+                    topic: dialogueTopic.trim() || undefined,
+                    exchanges: dialoguePrefs.exchanges,
+                    level: dialoguePrefs.level,
+                    userSpeaker: dialoguePrefs.userSpeaker,
+                };
+
+        if (mode === 'challenges') {
+            lastGenerationRequest.current = { kind: 'challenges', mode: 'challenges', options: resolvedChallengeOpts };
+        } else {
+            lastGenerationRequest.current = { kind: 'dialogue', mode: 'dialogue', options: resolvedDialogueOpts };
+        }
 
         try {
             const systemPrompt = PRONUNCIATION_COACH_PROMPT;
-            let userPrompt = '';
-            
-            if (mode === 'challenges') {
-                userPrompt = `Langue cible : ${activeLang}. Génère 10 Challenges (phrases isolées).`;
-            } else {
-                const topic = dialogueTopic.trim() || 'un sujet aléatoire';
-                const levelText = dialogueLevel === 'beginner' ? 'Débutant (phrases simples, vocabulaire basique)' : 
-                                  dialogueLevel === 'intermediate' ? 'Intermédiaire (phrases courantes, vocabulaire standard)' : 
-                                  'Avancé (phrases complexes, vocabulaire riche)';
-                userPrompt = `Langue cible : ${activeLang}. Génère un Dialogue réaliste sur : ${topic}. Niveau : ${levelText}.`;
-            }
+            const userPrompt = mode === 'challenges'
+                ? buildChallengesUserPrompt({ langName: activeLang, ...resolvedChallengeOpts })
+                : buildDialogueUserPrompt({ langName: activeLang, ...resolvedDialogueOpts });
 
             const messages: ChatMessage[] = [
                 { role: 'system', content: systemPrompt },
@@ -185,14 +244,57 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
                 return;
             }
 
-            setPronunciationChallenges(validation.valid);
-            setPronunciationType(
-                json?.type === 'dialogue' || validation.valid.some((c) => c.role !== undefined)
-                    ? 'dialogue'
-                    : 'challenges'
-            );
+            // Contrôle du nombre (D19, D22) & difficulté forcée (D22)
+            let finalItems = validation.valid;
+            const isDialogueResult =
+                mode === 'dialogue' ||
+                json?.type === 'dialogue' ||
+                finalItems.some((c) => c.role !== undefined);
+
+            if (mode === 'challenges' && !isDialogueResult) {
+                const { items, received } = enforceCount(finalItems, resolvedChallengeOpts.count);
+                finalItems = items;
+                if (resolvedChallengeOpts.difficulty !== 'progressive') {
+                    finalItems = finalItems.map((c) => ({
+                        ...c,
+                        difficulty: resolvedChallengeOpts.difficulty as 'easy' | 'medium' | 'hard',
+                    }));
+                }
+                if (received < resolvedChallengeOpts.count) {
+                    showToast(
+                        `L'IA a généré ${received} défi${received > 1 ? 's' : ''} au lieu de ${resolvedChallengeOpts.count}.`,
+                        'info'
+                    );
+                }
+            } else if (mode === 'dialogue') {
+                const expectedTurns = resolvedDialogueOpts.exchanges * 2;
+                const { items, received } = enforceCount(finalItems, expectedTurns);
+                finalItems = items;
+                if (received < expectedTurns) {
+                    showToast(
+                        `L'IA a généré ${received} réplique${received > 1 ? 's' : ''} au lieu de ${expectedTurns}.`,
+                        'info'
+                    );
+                }
+                // Aligner les rôles sur userSpeaker si souhaité (D12)
+                if (resolvedDialogueOpts.userSpeaker === 'B') {
+                    finalItems = finalItems.map((c, idx) => {
+                        const speaker = c.speaker ?? (idx % 2 === 0 ? 'A' : 'B');
+                        return {
+                            ...c,
+                            speaker,
+                            role: speaker === 'B' ? 'user' : 'ai',
+                        };
+                    });
+                }
+            }
+
+            setPronunciationChallenges(finalItems);
+            setPronunciationType(isDialogueResult ? 'dialogue' : 'challenges');
             setCurrentChallengeIndex(0);
             setPronunciationResult(null);
+            setShowChallengeSettings(false);
+            setShowTopicInput(false);
         } catch (e) {
             const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
             handleGenerationError(e, config.provider, online);
@@ -255,7 +357,7 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
                     const data = payload.json as any;
                     const arr: any[] = Array.isArray(data.content) ? data.content : (data.challenges || []);
                     const validItems = arr.filter((c: any) => typeof c?.text === 'string' && c.text.trim().length > 0);
-                    // H3 : dialogue natif sans role → alternance IA/user (speaker A/B)
+                    // Modif 4 (D12) : dialogue natif sans role → alternance user/IA (speaker A/B)
                     const isDialogue = data.type === 'dialogue' ||
                         validItems.some((c: any) => c.role !== undefined || c.speaker !== undefined);
                     const challenges = validItems.map((c: any, i: number) => ({
@@ -265,7 +367,7 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
                         difficulty: c.difficulty,
                         translation: c.translation,
                         speaker: c.speaker ?? (isDialogue ? (i % 2 === 0 ? 'A' : 'B') : undefined),
-                        role: c.role ?? (isDialogue ? (i % 2 === 0 ? 'ai' : 'user') : undefined),
+                        role: c.role ?? (isDialogue ? (i % 2 === 0 ? 'user' : 'ai') : undefined),
                     }));
                     setPronunciationChallenges(challenges);
                     if (isDialogue) setPronunciationType('dialogue');
@@ -362,6 +464,7 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
         else feedback = "Essaie encore. 🎧";
         
         setPronunciationResult({ score, feedback });
+        setNoSpeech(false);
         upsertSessionResult({
             index: currentChallengeIndex,
             text: target,
@@ -372,6 +475,7 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
 
     const nextChallenge = () => {
         setPronunciationResult(null);
+        setNoSpeech(false);
         if (currentChallengeIndex < pronunciationChallenges.length - 1) {
             setCurrentChallengeIndex(prev => (prev as number) + 1);
         } else {
@@ -423,11 +527,15 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
         setPronunciationResult(null);
         setSessionResults([]);
         setSessionFinished(false);
+        setNoSpeech(false);
     };
 
     return {
         generationError,
         clearGenerationError,
+        noSpeech,
+        setNoSpeech,
+        clearNoSpeech,
         pronunciationChallenges,
         setPronunciationChallenges,
         pronunciationType,
@@ -439,6 +547,14 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
         sessionResults,
         sessionFinished,
         isGeneratingChallenges,
+        challengePrefs,
+        setChallengePrefs,
+        challengeTheme,
+        setChallengeTheme,
+        showChallengeSettings,
+        setShowChallengeSettings,
+        dialoguePrefs,
+        setDialoguePrefs,
         dialogueTopic,
         setDialogueTopic,
         dialogueLevel,

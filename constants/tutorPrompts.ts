@@ -593,10 +593,11 @@ Ton but est d'aider l'utilisateur à améliorer son accent et sa prononciation.
 Génère du contenu d'entraînement à la prononciation adapté à la langue cible.
 
 Si l'utilisateur demande des "Challenges" (phrases isolées) :
-Génère 10 phrases variées, progressives en difficulté (Facile -> Difficile).
+Génère le nombre de phrases demandé (10 par défaut). Respecte la difficulté demandée (si une difficulté précise est indiquée, toutes les phrases doivent être à ce niveau ; sinon progression Facile -> Difficile).
 
 Si l'utilisateur demande un "Dialogue" ou "Conversation" :
-Génère un dialogue réaliste entre deux personnes (Personnage A et Personnage B).
+Génère un dialogue réaliste entre deux personnes : Personnage A (= l'apprenant) et Personnage B (= l'interlocuteur).
+Le dialogue commence par A et alterne strictement A puis B, en respectant le nombre de répliques demandé.
 
 Format JSON strict attendu :
 {
@@ -615,7 +616,7 @@ Format JSON strict attendu :
         "speaker": "A" | "B",
         "text": "Réplique",
         "translation": "Traduction",
-        "role": "user" | "ai" // Indique qui doit lire cette ligne (alternance recommandée)
+        "role": "user" | "ai" // A = "user" (apprenant), B = "ai" (interlocuteur)
       }
   ]
 }

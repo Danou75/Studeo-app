@@ -4,6 +4,10 @@ import {
     validatePronunciationContent,
     mapShadowingPhrasesToChallenges,
     buildSourceUserPrompt,
+    buildChallengesUserPrompt,
+    buildDialogueUserPrompt,
+    getTurnRole,
+    enforceCount,
     SOURCE_IMPORT_MAX_CHARS,
 } from '../../components/language-lab/pronunciationUtils';
 
@@ -84,13 +88,13 @@ describe('validatePronunciationContent', () => {
         expect(result.error).toBeUndefined();
     });
 
-    it('dialogue sans role : alternance ai/user et speaker A/B (H3)', () => {
+    it('dialogue sans role : alternance user/ai et speaker A/B (Modif 4 / D12)', () => {
         const result = validatePronunciationContent({
             type: 'dialogue',
             content: [{ text: 'Bonjour' }, { text: 'Salut' }, { text: 'Ça va ?' }],
         });
         expect(result.error).toBeUndefined();
-        expect(result.valid.map((c) => c.role)).toEqual(['ai', 'user', 'ai']);
+        expect(result.valid.map((c) => c.role)).toEqual(['user', 'ai', 'user']);
         expect(result.valid.map((c) => c.speaker)).toEqual(['A', 'B', 'A']);
     });
 
@@ -239,5 +243,82 @@ describe('buildSourceUserPrompt', () => {
             count: 5,
         });
         expect(userPrompt).toContain('Génère 5 Challenges');
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Modif 4 — Prompts paramétrables, getTurnRole, enforceCount
+// ---------------------------------------------------------------------------
+
+describe('buildChallengesUserPrompt', () => {
+    it('gère le thème vide (varié) et la difficulté progressive', () => {
+        const prompt = buildChallengesUserPrompt({
+            langName: 'en-US',
+            count: 15,
+            difficulty: 'progressive',
+        });
+        expect(prompt).toContain('exactement 15 Challenges');
+        expect(prompt).toContain('Progression : facile → difficile.');
+        expect(prompt).toContain('Thème : varié.');
+    });
+
+    it('encadre le thème comme donnée (anti-injection) et force la difficulté', () => {
+        const prompt = buildChallengesUserPrompt({
+            langName: 'es-ES',
+            theme: 'Au restaurant',
+            count: 5,
+            difficulty: 'hard',
+        });
+        expect(prompt).toContain('exactement 5 Challenges');
+        expect(prompt).toContain('hard (difficile)');
+        expect(prompt).toContain('=== THÈME ===');
+        expect(prompt).toContain('Au restaurant');
+        expect(prompt).toContain('=== FIN DU THÈME ===');
+    });
+});
+
+describe('buildDialogueUserPrompt', () => {
+    it('convertit exchanges en nombre de répliques pair et précise A=user par défaut', () => {
+        const prompt = buildDialogueUserPrompt({
+            langName: 'en-US',
+            topic: 'Voyage',
+            exchanges: 5,
+            level: 'intermediate',
+            userSpeaker: 'A',
+        });
+        expect(prompt).toContain('exactement 10 répliques (5 échanges)');
+        expect(prompt).toContain('Personnage A = "user"');
+        expect(prompt).toContain('=== SUJET ===');
+        expect(prompt).toContain('Voyage');
+    });
+
+    it('gère userSpeaker = B', () => {
+        const prompt = buildDialogueUserPrompt({
+            langName: 'en-US',
+            exchanges: 3,
+            level: 'beginner',
+            userSpeaker: 'B',
+        });
+        expect(prompt).toContain('exactement 6 répliques (3 échanges)');
+        expect(prompt).toContain('Personnage B = "user"');
+    });
+});
+
+describe('getTurnRole & enforceCount', () => {
+    it('respecte role explicite en priorité (R7)', () => {
+        expect(getTurnRole({ text: 'Hi', speaker: 'A', role: 'ai' }, 'A')).toBe('ai');
+        expect(getTurnRole({ text: 'Hi', speaker: 'B', role: 'user' }, 'A')).toBe('user');
+    });
+
+    it('déduit le rôle depuis speaker et userSpeaker quand role est absent', () => {
+        expect(getTurnRole({ text: 'Hi', speaker: 'A' }, 'A')).toBe('user');
+        expect(getTurnRole({ text: 'Hi', speaker: 'B' }, 'A')).toBe('ai');
+        expect(getTurnRole({ text: 'Hi', speaker: 'A' }, 'B')).toBe('ai');
+        expect(getTurnRole({ text: 'Hi', speaker: 'B' }, 'B')).toBe('user');
+    });
+
+    it('enforceCount tronque si plus d\'éléments reçus que demandé', () => {
+        expect(enforceCount([1, 2, 3, 4, 5], 3)).toEqual({ items: [1, 2, 3], received: 5 });
+        expect(enforceCount([1, 2], 5)).toEqual({ items: [1, 2], received: 2 });
     });
 });

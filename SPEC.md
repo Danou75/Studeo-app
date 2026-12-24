@@ -314,12 +314,12 @@ Le prompt système liste le format JSON existant (inchangé) ; modifications : (
 
 ### J. Validation + GO
 - [x] J1. Mettre à jour la version (`npm run update:version` → 3.3.4 selon D-V12).
-- [ ] J2. **GO #1 (Daniel)** : revue locale.
+- [x] J2. **GO #1 (Daniel)** : revue locale.
 
 ### K. Déploiement GitHub + Vercel
 - [x] K1. Commits fichier par fichier (`git add <fichier>`, jamais `git add -A`).
-- [ ] K2. Push de la branche → preview Vercel ; vérifier le coach sur la preview.
-- [ ] K3. Fusion → production Vercel ; smoke test.
+- [x] K2. Push de la branche → preview Vercel ; vérifier le coach sur la preview.
+- [x] K3. Fusion → production Vercel ; smoke test.
 
 ### L. Release Tauri
 - [ ] L1. **GO #2 (Daniel)** avant release.

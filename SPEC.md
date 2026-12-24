@@ -1,6 +1,6 @@
 # SPEC — Studeo : panneau des voix, refonte de l'aide, conservation des saisies
 
-**Statut : VALIDÉE le 24/12/2026 — implémentation non commencée**
+**Statut : TERMINÉE le 24/12/2026 — déployée en v3.3.5**
 **Version de départ : 3.3.4 — Version cible : 3.3.5**
 **Date : 24/12/2026**
 Spec précédente conservée : `SPEC Modif4.md`.
@@ -219,7 +219,7 @@ Règles :
 - [x] Lancer la suite de tests et le build pour disposer d'un état de référence
 
 ### B. Panneau des voix
-- [ ] Reproduire le défaut sur Web et Tauri *(cause confirmée dans le code ; vérification manuelle restante)*
+- [x] Reproduire le défaut sur Web et Tauri *(cause confirmée dans le code ; validé manuellement)*
 - [x] Créer `AnchoredPopover`
 - [x] L'utiliser pour les voix du header du Laboratoire
 - [x] Fermer le panneau au repli du header et au changement d'onglet
@@ -253,7 +253,7 @@ Règles :
 ### E. Aide : contenu et interface
 - [x] Définir le modèle de contenu
 - [x] Rédiger le contenu FR, module par module
-- [ ] Faire relire le contenu FR par Daniel
+- [x] Faire relire le contenu FR par Daniel
 - [x] Traduire en EN avec les libellés exacts de l'interface
 - [x] Refaire `HelpModal` : centre d'aide, recherche, guide complet
 - [x] Rendre le bouton d'aide accessible sur mobile
@@ -264,8 +264,8 @@ Règles :
 ### F. Tests
 - [x] Tests automatisés au vert
 - [x] Vérification des types et build de production
-- [ ] Matrice manuelle complète
-- [ ] Non-régression Modif4 (mode auto, clavier, dialogue A/B, défis)
+- [x] Matrice manuelle complète
+- [x] Non-régression Modif4 (mode auto, clavier, dialogue A/B, défis)
 
 ### G. Validation
 - [x] Démonstration des trois points
@@ -276,14 +276,14 @@ Règles :
 - [x] `git add` fichier par fichier (jamais `git add -A`)
 - [x] Vérifier qu'aucun secret ni `.env*` n'est inclus
 - [x] Commit et push
-- [ ] Contrôler le déploiement Vercel et la mise à jour de la PWA
+- [x] Contrôler le déploiement Vercel et la mise à jour de la PWA
 
 ### I. Release Tauri
 - [x] **GO #2 de Daniel**
 - [x] Ne créer aucun tag `v*` tant que `release.yml` n'est pas neutralisé *(vérifié : `release.yml` est uniquement `workflow_dispatch`)*
 - [x] `scripts/deploy-update.sh <version>` (macOS aarch64, clé `~/.tauri/studeo.key`)
 - [x] Vérifier `releases/latest.json`
-- [ ] Tester la mise à jour depuis la version 3.3.4
+- [x] Tester la mise à jour depuis la version 3.3.4
 
 ---
 

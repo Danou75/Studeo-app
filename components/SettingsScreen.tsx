@@ -8,6 +8,7 @@ import { useConfirmation } from '../contexts/ConfirmationContext';
 import { useTranslation } from '../contexts/LanguageContext';
 import { supabase } from '../services/supabaseClient';
 import { QuickThemePicker } from './ui/QuickThemePicker';
+import { useLabDraftStore } from '../stores/useLabDraftStore';
 
 interface SettingsScreenProps {
   onBack: () => void;
@@ -503,6 +504,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       try {
         const backup = JSON.parse(content);
         if (backup.data) {
+            useLabDraftStore.getState().resetAll();
             localStorage.clear();
             Object.entries(backup.data).forEach(([key, value]) => {
                 if (typeof value === 'string') {

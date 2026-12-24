@@ -27,9 +27,6 @@ interface UIState {
     // Targeted lessons (Language Lab)
     targetedLessons: Record<string, ChatMessage[]>;
 
-    // Vocab Lab Cache (conservé — structure diff de aiGenCache)
-    vocabLabCache: Record<string, any>;
-
     // Video Lab State
     videoLabURL: string;
     videoLabAnalysis: { summary?: string; videoTitle?: string } | null;
@@ -49,7 +46,6 @@ interface UIState {
     setSrsPreviewConfig: (config: UIState['srsPreviewConfig']) => void;
 
     setTargetedLessons: (lessons: Record<string, ChatMessage[]> | ((prev: Record<string, ChatMessage[]>) => Record<string, ChatMessage[]>)) => void;
-    setVocabLabCache: (cache: Record<string, any> | ((prev: Record<string, any>) => Record<string, any>)) => void;
 
     setVideoLabURL: (url: string) => void;
     setVideoLabAnalysis: (analysis: UIState['videoLabAnalysis']) => void;
@@ -71,7 +67,6 @@ export const useUIStore = create<UIState>()(
             srsPreviewConfig: null,
 
             targetedLessons: {},
-            vocabLabCache: {},
 
             videoLabURL: "",
             videoLabAnalysis: null,
@@ -89,7 +84,6 @@ export const useUIStore = create<UIState>()(
             setSrsPreviewConfig: (srsPreviewConfig) => set({ srsPreviewConfig }),
 
             setTargetedLessons: (updater) => set((state) => ({ targetedLessons: typeof updater === 'function' ? updater(state.targetedLessons) : updater })),
-            setVocabLabCache: (updater) => set((state) => ({ vocabLabCache: typeof updater === 'function' ? updater(state.vocabLabCache) : updater })),
 
             setVideoLabURL: (videoLabURL) => set({ videoLabURL }),
             setVideoLabAnalysis: (videoLabAnalysis) => set({ videoLabAnalysis }),

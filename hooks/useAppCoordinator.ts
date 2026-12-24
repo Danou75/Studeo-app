@@ -23,6 +23,7 @@ import { deduplicateCards } from '../utils/flashcardHelpers';
 import { clearAudioCache } from '../services/geminiService';
 import { useTutorStore } from '../stores/useTutorStore';
 import { useUIStore } from '../stores/useUIStore';
+import { useLabDraftStore } from '../stores/useLabDraftStore';
 import { useUpdater } from '../hooks/useUpdater';
 import { useGenerateCards } from '../hooks/useGenerateCards';
 import { useGenerateLesson } from '../hooks/useGenerateLesson';
@@ -44,7 +45,7 @@ export const useAppCoordinator = () => {
         aiModalInitialTopic, setAiModalInitialTopic, aiModalInitialMode, setAiModalInitialMode,
         aiModalInitialContext, setAiModalInitialContext, srsPreviewCards, setSrsPreviewCards,
         srsPreviewConfig, setSrsPreviewConfig,
-        targetedLessons, setTargetedLessons, vocabLabCache, setVocabLabCache,
+        targetedLessons, setTargetedLessons,
         videoLabURL, setVideoLabURL, videoLabAnalysis, setVideoLabAnalysis,
         isProgramCompleted, setIsProgramCompleted,
     } = useUIStore();
@@ -792,8 +793,6 @@ export const useAppCoordinator = () => {
         handleRenameLesson: studyContent.handleRenameLesson,
         handleRenameConvSession: studyContent.handleRenameConvSession,
         handleMarkModuleComplete: studyContent.markCurrentModuleComplete,
-        vocabLabCache,
-        setVocabLabCache,
         handleStartModule,
         handleStartModuleQuiz,
         handleBackToLesson,
@@ -826,6 +825,7 @@ export const useAppCoordinator = () => {
             gamification.setGamificationData(INITIAL_GAMIFICATION_DATA);
             useQuizStore.getState().setHistory([]);
             useQuizStore.getState().setPersistentErrors({});
+            useLabDraftStore.getState().resetAll();
             ChatService.clearAllSessions();
         },
         

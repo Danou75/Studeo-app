@@ -1,8 +1,10 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useRef, useEffect, useMemo, useCallback } from 'react';
 import { executeAIRequest, resolveConfig, ChatMessage } from '../services/conversationService';
 import { Flashcard, FlashcardClassic, SavedVocabList } from '../types';
 import { v4 as uuidv4 } from 'uuid';
 import { useToast } from '../contexts/ToastContext';
+import { useDraftState } from '../hooks/useDraftState';
+import { draftKey, generationTokenKey, useLabDraftStore } from '../stores/useLabDraftStore';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -163,8 +165,15 @@ const buildUserPrompt = (theme: string, options?: {
 export const ExerciseCard: React.FC<{
     exercise: VocabExercise;
     index: number;
-}> = ({ exercise, index }) => {
-    const [state, setState] = useState<ExerciseState>({ userAnswer: '', revealed: false, matchingAnswers: {} });
+    savedState?: ExerciseState;
+    onStateChange?: (state: ExerciseState) => void;
+}> = ({ exercise, index, savedState, onStateChange }) => {
+    const defaultState: ExerciseState = { userAnswer: '', revealed: false, matchingAnswers: {} };
+    const state = savedState ?? defaultState;
+    const setState = (updater: ExerciseState | ((prev: ExerciseState) => ExerciseState)) => {
+        const next = typeof updater === 'function' ? updater(state) : updater;
+        onStateChange?.(next);
+    };
 
     const handleReveal = () => setState(s => ({ ...s, revealed: true }));
 
@@ -353,61 +362,42 @@ interface VocabularyLabTabProps {
     onAddCards?: (cards: Flashcard[], targetSetName?: string) => void;
     onSaveVocabList?: (vocab: SavedVocabList) => void;
     initialVocab?: SavedVocabList;
-    vocabLabCache?: Record<string, any>;
-    onSetVocabLabCache?: React.Dispatch<React.SetStateAction<Record<string, any>>>;
     onLaunchQuiz?: (setName: string) => void;
     tutorId?: string;
     /** Appelé avec true quand une liste est chargée, false quand on revient au menu */
     onSessionActive?: (active: boolean) => void;
 }
 
-export const VocabularyLabTab: React.FC<VocabularyLabTabProps> = ({ config, activeLang, onAddCards, onSaveVocabList, initialVocab, vocabLabCache, onSetVocabLabCache, onLaunchQuiz, tutorId, onSessionActive }) => {
+export const VocabularyLabTab: React.FC<VocabularyLabTabProps> = ({ config, activeLang, onAddCards, onSaveVocabList, initialVocab, onLaunchQuiz, tutorId, onSessionActive }) => {
     const { showToast } = useToast();
-    const [selectedTheme, setSelectedTheme] = useState<string>('');
-    const [customTheme, setCustomTheme] = useState('');
-    const [difficulty, setDifficulty] = useState<'débutant' | 'intermédiaire' | 'avancé'>('intermédiaire');
-    const [isGenerating, setIsGenerating] = useState(false);
-    const [vocabData, setVocabData] = useState<VocabData | null>(null);
-    const [activeSection, setActiveSection] = useState<'words' | 'expressions' | 'exercises' | 'themes'>('words');
-    const [chatInput, setChatInput] = useState('');
-    const [isChatLoading, setIsChatLoading] = useState(false);
-    const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
-    const [showChatPanel, setShowChatPanel] = useState(false);
-    const [expandedWords, setExpandedWords] = useState<Set<number>>(new Set());
+    const k = (field: string) => draftKey('vocab', activeLang, field);
+    const genToken = generationTokenKey('vocab', activeLang);
+    const writeDraft = useCallback(<T,>(field: string, value: T) => {
+        useLabDraftStore.getState().setDraft<T>(draftKey('vocab', activeLang, field), value);
+    }, [activeLang]);
+
+    const [selectedTheme, setSelectedTheme] = useDraftState<string>(k('selectedTheme'), '');
+    const [customTheme, setCustomTheme] = useDraftState<string>(k('customTheme'), '');
+    const [difficulty, setDifficulty] = useDraftState<'débutant' | 'intermédiaire' | 'avancé'>(k('difficulty'), 'intermédiaire');
+    const [isGenerating, setIsGenerating] = useDraftState<boolean>(k('isGenerating'), false);
+    const [vocabData, setVocabData] = useDraftState<VocabData | null>(k('vocabData'), null);
+    const [activeSection, setActiveSection] = useDraftState<'words' | 'expressions' | 'exercises' | 'themes'>(k('activeSection'), 'words');
+    const [chatInput, setChatInput] = useDraftState<string>(k('chatInput'), '');
+    const [isChatLoading, setIsChatLoading] = useDraftState<boolean>(k('isChatLoading'), false);
+    const [chatHistory, setChatHistory] = useDraftState<ChatMessage[]>(k('chatHistory'), []);
+    const [showChatPanel, setShowChatPanel] = useDraftState<boolean>(k('showChatPanel'), false);
+    const [expandedWordsList, setExpandedWordsList] = useDraftState<number[]>(k('expandedWords'), []);
+    const [exerciseStates, setExerciseStates] = useDraftState<Record<number, ExerciseState>>(k('exerciseStates'), {});
+    const [scopedCache, setScopedCache] = useDraftState<Record<string, any>>(k('cache'), {});
+    const [loadedVocabId, setLoadedVocabId] = useDraftState<string | null>(k('loadedVocabId'), null);
     const chatEndRef = useRef<HTMLDivElement>(null);
 
-    // ── Language-scoped cache: each activeLang gets its own isolated namespace ──
-    const langPrefix = `${activeLang}::`;
+    const expandedWords = useMemo(() => new Set(expandedWordsList), [expandedWordsList]);
 
-    const scopedCache = useMemo(() => {
-        if (!vocabLabCache) return {} as Record<string, any>;
-        return Object.fromEntries(
-            Object.entries(vocabLabCache)
-                .filter(([k]) => k.startsWith(langPrefix))
-                .map(([k, v]) => [k.slice(langPrefix.length), v])
-        );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [vocabLabCache, activeLang]);
-
-    const setScopedCache = useCallback((updater: React.SetStateAction<Record<string, any>>) => {
-        if (!onSetVocabLabCache) return;
-        onSetVocabLabCache(prev => {
-            const current = Object.fromEntries(
-                Object.entries(prev)
-                    .filter(([k]) => k.startsWith(langPrefix))
-                    .map(([k, v]) => [k.slice(langPrefix.length), v])
-            );
-            const next = typeof updater === 'function' ? updater(current) : updater;
-            const cleaned = Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(langPrefix)));
-            const prefixed = Object.fromEntries(Object.entries(next).map(([k, v]) => [`${langPrefix}${k}`, v]));
-            return { ...cleaned, ...prefixed };
-        });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [langPrefix, onSetVocabLabCache]);
-
-    // Restore from a saved vocab list (opened from Curriculum screen)
+    // Restore from a saved vocab list (opened from Curriculum screen — D11)
     useEffect(() => {
-        if (initialVocab) {
+        if (initialVocab && initialVocab.id !== loadedVocabId) {
+            setLoadedVocabId(initialVocab.id);
             setVocabData({
                 theme: initialVocab.theme,
                 targetLanguage: initialVocab.targetLanguage,
@@ -419,42 +409,20 @@ export const VocabularyLabTab: React.FC<VocabularyLabTabProps> = ({ config, acti
             setSelectedTheme(initialVocab.theme);
             setDifficulty(initialVocab.difficulty as any);
             setActiveSection('words');
+            setExerciseStates({});
+            setExpandedWordsList([]);
             if (initialVocab.chatHistory && initialVocab.chatHistory.length > 0) {
                 setChatHistory(initialVocab.chatHistory as ChatMessage[]);
                 setShowChatPanel(true);
+            } else {
+                setChatHistory([]);
+                setShowChatPanel(false);
             }
-        }
-    }, [initialVocab]);
-
-    // Restore active session if the user navigated away and came back
-    useEffect(() => {
-        if (!initialVocab && scopedCache['__active_theme__']) {
-            const activeTheme = scopedCache['__active_theme__'] as unknown as string;
-            if (scopedCache[activeTheme]) {
-                setVocabData(scopedCache[activeTheme]);
-                setSelectedTheme(activeTheme);
-                
-                if (scopedCache[`__chat_history_${activeTheme}__`]) {
-                    setChatHistory(scopedCache[`__chat_history_${activeTheme}__`] as ChatMessage[]);
-                }
-                if (scopedCache[`__chat_panel_${activeTheme}__`]) {
-                    setShowChatPanel(scopedCache[`__chat_panel_${activeTheme}__`] as boolean);
-                }
-            }
-        }
-        // Restore custom theme text
-        if (!initialVocab && scopedCache['__custom_theme__']) {
-            setCustomTheme(scopedCache['__custom_theme__'] as unknown as string);
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [initialVocab?.id]);
 
-    // Persist customTheme text into cache so it survives cross-screen navigations
-    useEffect(() => {
-        if (customTheme) setScopedCache(prev => ({ ...prev, '__custom_theme__': customTheme as any }));
-    }, [customTheme, setScopedCache]);
-
-    // Sync vocabData & chat into session cache
+    // Sync vocabData & chat into per-language cache (inside useLabDraftStore)
     useEffect(() => {
         if (vocabData) {
             setScopedCache(prev => ({
@@ -496,13 +464,19 @@ export const VocabularyLabTab: React.FC<VocabularyLabTabProps> = ({ config, acti
             return;
         }
 
-        // If it's a completely new root generation, clear old chat
+        // If it's a completely new root generation, clear old chat & exercise answers
         if (!opts) {
-            setChatHistory([]);
-            setShowChatPanel(false);
+            writeDraft('chatHistory', []);
+            writeDraft('showChatPanel', false);
+            writeDraft('exerciseStates', {});
+            writeDraft('expandedWords', []);
         }
 
-        setIsGenerating(true);
+        const genId = useLabDraftStore.getState().beginGeneration(genToken);
+        const isCurrent = () => useLabDraftStore.getState().isGenerationCurrent(genToken, genId);
+        const vocabDataKey = draftKey('vocab', activeLang, 'vocabData');
+
+        writeDraft('isGenerating', true);
 
         try {
             const { apiKey, modelName, apiUrl } = resolveConfig(config);
@@ -525,6 +499,7 @@ export const VocabularyLabTab: React.FC<VocabularyLabTabProps> = ({ config, acti
             ];
 
             const raw = await executeAIRequest(messages, config.provider, apiKey, modelName, apiUrl);
+            if (!isCurrent()) return;
 
             // Parse JSON
             let jsonStr = '';
@@ -542,39 +517,47 @@ export const VocabularyLabTab: React.FC<VocabularyLabTabProps> = ({ config, acti
                 const normalize = (w: string) => w.toLowerCase().replace(/^(il |la |lo |l'|i |gli |le |un |una |uno |the |a |an )/i, '').trim();
                 const existingNorm = new Set(existingWords.map(normalize));
                 const dedupedWords = newWords.filter(w => !existingNorm.has(normalize(w.word)));
-                setVocabData(prev => prev ? { ...prev, words: [...prev.words, ...dedupedWords] } : prev);
+                useLabDraftStore.getState().setDraft<VocabData | null>(vocabDataKey, prev => prev ? { ...prev, words: [...prev.words, ...dedupedWords] } : prev, null);
                 showToast(`${dedupedWords.length} mots supplémentaires ajoutés !`, 'success');
             } else if (opts?.moreExpressions && vocabData) {
                 const newExprs = (parsed.expressions ?? []).slice(0, 5);
                 const existingNorm = new Set(existingExpressions.map(e => e.toLowerCase().trim()));
                 const dedupedExprs = newExprs.filter(e => !existingNorm.has(e.expression.toLowerCase().trim()));
-                setVocabData(prev => prev ? { ...prev, expressions: [...prev.expressions, ...dedupedExprs] } : prev);
+                useLabDraftStore.getState().setDraft<VocabData | null>(vocabDataKey, prev => prev ? { ...prev, expressions: [...prev.expressions, ...dedupedExprs] } : prev, null);
                 showToast(`${dedupedExprs.length} expressions supplémentaires ajoutées !`, 'success');
             } else if (opts?.moreExercises && vocabData) {
                 const newExs = (parsed.exercises ?? []).slice(0, 5);
-                setVocabData(prev => prev ? { ...prev, exercises: [...prev.exercises, ...newExs] } : prev);
+                useLabDraftStore.getState().setDraft<VocabData | null>(vocabDataKey, prev => prev ? { ...prev, exercises: [...prev.exercises, ...newExs] } : prev, null);
                 showToast(`${newExs.length} exercices supplémentaires ajoutés !`, 'success');
             } else {
                 parsed.theme = themeToUse;
-                setVocabData(parsed as VocabData);
-                setActiveSection('words');
+                writeDraft('vocabData', parsed as VocabData);
+                writeDraft('activeSection', 'words');
                 showToast(`Vocabulaire généré pour "${(parsed as VocabData).theme}" !`, 'success');
             }
         } catch (e) {
+            if (!isCurrent()) return;
             console.error('VocabLab generate error:', e);
             showToast('Erreur lors de la génération. Réessayez.', 'error');
         } finally {
-            setIsGenerating(false);
+            if (isCurrent()) {
+                writeDraft('isGenerating', false);
+            }
         }
     };
 
     const handleChatSend = async () => {
         if (!chatInput.trim() || !vocabData) return;
-        setIsChatLoading(true);
+        const chatKey = draftKey('vocab', activeLang, 'chatHistory');
+        const loadingKey = draftKey('vocab', activeLang, 'isChatLoading');
+        const genId = useLabDraftStore.getState().beginGeneration(`${genToken}:chat`);
+        const isCurrent = () => useLabDraftStore.getState().isGenerationCurrent(`${genToken}:chat`, genId);
+
+        useLabDraftStore.getState().setDraft<boolean>(loadingKey, true);
 
         const userMsg: ChatMessage = { role: 'user', content: chatInput.trim() };
         const newHistory = [...chatHistory, userMsg];
-        setChatHistory(newHistory);
+        useLabDraftStore.getState().setDraft<ChatMessage[]>(chatKey, newHistory);
         setChatInput('');
 
         setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
@@ -592,13 +575,17 @@ Réponds toujours en français avec les mots en ${targetLangName} en gras (**mot
             ];
 
             const reply = await executeAIRequest(messages, config.provider, apiKey, modelName, apiUrl);
+            if (!isCurrent()) return;
             const aiMsg: ChatMessage = { role: 'assistant', content: reply };
-            setChatHistory(prev => [...prev, aiMsg]);
+            useLabDraftStore.getState().setDraft<ChatMessage[]>(chatKey, prev => [...prev, aiMsg], []);
         } catch (e) {
+            if (!isCurrent()) return;
             console.error('VocabLab chat error:', e);
             showToast('Erreur de connexion', 'error');
         } finally {
-            setIsChatLoading(false);
+            if (isCurrent()) {
+                useLabDraftStore.getState().setDraft<boolean>(loadingKey, false);
+            }
             setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 200);
         }
     };
@@ -654,11 +641,9 @@ Réponds toujours en français avec les mots en ${targetLangName} en gras (**mot
     };
 
     const toggleWordExpand = (idx: number) => {
-        setExpandedWords(prev => {
-            const next = new Set(prev);
-            next.has(idx) ? next.delete(idx) : next.add(idx);
-            return next;
-        });
+        setExpandedWordsList(prev => (
+            prev.includes(idx) ? prev.filter(i => i !== idx) : [...prev, idx]
+        ));
     };
 
     // Full markdown-to-HTML for chat messages
@@ -906,9 +891,16 @@ Réponds toujours en français avec les mots en ${targetLangName} en gras (**mot
                         <div className="flex items-center gap-2 mb-2">
                             <button
                                 onClick={() => {
+                                    useLabDraftStore.getState().bumpGeneration(genToken);
+                                    useLabDraftStore.getState().bumpGeneration(`${genToken}:chat`);
+                                    setIsGenerating(false);
+                                    setIsChatLoading(false);
                                     setVocabData(null);
                                     setChatHistory([]);
                                     setShowChatPanel(false);
+                                    setExerciseStates({});
+                                    setExpandedWordsList([]);
+                                    setLoadedVocabId(null);
                                     setScopedCache(prev => { const n = { ...prev }; delete n['__active_theme__']; return n; });
                                 }}
                                 className="flex-shrink-0 flex items-center gap-1.5 text-primary/80 dark:text-gray-300 hover:text-primary dark:hover:text-white text-xs transition-colors bg-white hover:bg-white/80 dark:bg-black/20 dark:hover:bg-black/40 px-2.5 py-1 rounded-full shadow-sm"
@@ -1074,7 +1066,13 @@ Réponds toujours en français avec les mots en ${targetLangName} en gras (**mot
                                 <>
                                     <div className="space-y-3">
                                         {vocabData.exercises.map((ex, i) => (
-                                            <ExerciseCard key={i} exercise={ex} index={i} />
+                                            <ExerciseCard
+                                                key={i}
+                                                exercise={ex}
+                                                index={i}
+                                                savedState={exerciseStates[i]}
+                                                onStateChange={(next) => setExerciseStates(prev => ({ ...prev, [i]: next }))}
+                                            />
                                         ))}
                                     </div>
                                     <button

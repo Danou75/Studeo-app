@@ -1,5 +1,7 @@
-import { useState, useCallback, useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { v4 as uuidv4 } from 'uuid';
+import { useDraftState } from '../../../hooks/useDraftState';
+import { draftKey } from '../../../stores/useLabDraftStore';
 import {
     readTextFile,
     parseMdContent,
@@ -82,12 +84,12 @@ export interface UsePronunciationSourceReturn {
     clearAll: () => void;
 }
 
-export const usePronunciationSource = (): UsePronunciationSourceReturn => {
-    const [tab, setTab] = useState<SourceTab>('file');
-    const [file, setFile] = useState<SourceFile | null>(null);
-    const [transcript, setTranscript] = useState<string>('');
-    const [json, setJson] = useState<SourceJson | null>(null);
-    const [importError, setImportError] = useState<UserFacingError | null>(null);
+export const usePronunciationSource = (activeLang = 'default'): UsePronunciationSourceReturn => {
+    const [tab, setTab] = useDraftState<SourceTab>(draftKey('coach', activeLang, 'sourceTab'), 'file');
+    const [file, setFile] = useDraftState<SourceFile | null>(draftKey('coach', activeLang, 'sourceFile'), null);
+    const [transcript, setTranscript] = useDraftState<string>(draftKey('coach', activeLang, 'sourceTranscript'), '');
+    const [json, setJson] = useDraftState<SourceJson | null>(draftKey('coach', activeLang, 'sourceJson'), null);
+    const [importError, setImportError] = useDraftState<UserFacingError | null>(draftKey('coach', activeLang, 'sourceImportError'), null);
 
     const clearImportError = useCallback(() => setImportError(null), []);
 

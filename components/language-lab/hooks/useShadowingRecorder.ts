@@ -94,10 +94,16 @@ async function acquireAudioStream(preferRawAudio: boolean): Promise<MediaStream>
 
 export const useShadowingRecorder = (
     showToast: (msg: string, type: 'success' | 'error' | 'info') => void,
-    t: (key: string) => string
+    t: (key: string) => string,
+    onRecordingBlob?: (blob: Blob | null) => void,
 ) => {
     const [isRecordingShadow, setIsRecordingShadow] = useState(false);
     const [shadowAudioSrc, setShadowAudioSrc] = useState<string | null>(null);
+
+    const onRecordingBlobRef = useRef(onRecordingBlob);
+    onRecordingBlobRef.current = onRecordingBlob;
+    const unmountedRef = useRef(false);
+    const abortingRef = useRef(false);
 
     // MediaRecorder refs (Chrome / Firefox / fallback)
     const shadowChunks = useRef<BlobPart[]>([]);
@@ -166,7 +172,10 @@ export const useShadowingRecorder = (
     }, [getOrCreateAudioContext]);
 
     const releaseMicrophone = useCallback(() => {
+        abortingRef.current = true;
         teardownWebAudioNodes();
+        pcmChunksRef.current = [];
+        shadowChunks.current = [];
         if (shadowRecorder.current && shadowRecorder.current.state === 'recording') {
             try { shadowRecorder.current.stop(); } catch { /* noop */ }
         }
@@ -175,8 +184,16 @@ export const useShadowingRecorder = (
     }, [stopStreamTracks, teardownWebAudioNodes]);
 
     useEffect(() => {
+        unmountedRef.current = false;
         return () => {
+            unmountedRef.current = true;
+            abortingRef.current = true;
             teardownWebAudioNodes();
+            pcmChunksRef.current = [];
+            shadowChunks.current = [];
+            if (shadowRecorder.current && shadowRecorder.current.state === 'recording') {
+                try { shadowRecorder.current.stop(); } catch { /* noop */ }
+            }
             stopStreamTracks();
             if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
                 audioCtxRef.current.close().catch(() => {});
@@ -186,6 +203,7 @@ export const useShadowingRecorder = (
     }, [stopStreamTracks, teardownWebAudioNodes]);
 
     const startShadowRecording = async () => {
+        abortingRef.current = false;
         const useSafariWav = isSafariOrApple();
 
         try {
@@ -244,12 +262,17 @@ export const useShadowingRecorder = (
             };
 
             shadowRecorder.current.onstop = () => {
+                stopStreamTracks();
+                if (abortingRef.current || unmountedRef.current) {
+                    shadowChunks.current = [];
+                    return;
+                }
                 const recordedType = shadowRecorder.current?.mimeType || mimeType || (useSafariWav ? 'audio/mp4' : 'audio/webm');
                 const cleanType = recordedType.split(';')[0] || recordedType;
                 const blob = new Blob(shadowChunks.current, { type: cleanType });
+                onRecordingBlobRef.current?.(blob);
                 const url = URL.createObjectURL(blob);
                 setShadowAudioSrc(url);
-                stopStreamTracks();
             };
 
             shadowRecorder.current.start();
@@ -292,11 +315,16 @@ export const useShadowingRecorder = (
                 showToast('Aucun signal micro capté sur Safari (vérifiez le micro dans Réglages > Son).', 'info');
             }
 
+            onRecordingBlobRef.current?.(blob);
             const url = URL.createObjectURL(blob);
             // Différer après le batch React courant pour éviter qu'un setShadowAudioSrc(null)
             // appelé immédiatement après (ex: goNext()) n'écrase la nouvelle URL.
             setTimeout(() => {
-                setShadowAudioSrc(url);
+                if (!unmountedRef.current) {
+                    setShadowAudioSrc(url);
+                } else {
+                    URL.revokeObjectURL(url);
+                }
             }, 0);
             return;
         }

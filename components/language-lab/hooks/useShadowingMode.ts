@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { executeAIRequest, resolveConfig, ChatMessage } from '../../../services/conversationService';
 import { useShadowingRecorder } from './useShadowingRecorder';
 import { useToast } from '../../../contexts/ToastContext';
+import { useDraftState } from '../../../hooks/useDraftState';
+import { draftKey, generationTokenKey, useLabDraftStore } from '../../../stores/useLabDraftStore';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -120,25 +122,31 @@ Retourne le JSON strictement conforme au format.`;
 interface UseShadowingModeProps {
     activeLang: string;
     config: any;
+    onRecordingBlob?: (blob: Blob | null) => void;
 }
 
-export const useShadowingMode = ({ activeLang, config }: UseShadowingModeProps) => {
+export const useShadowingMode = ({ activeLang, config, onRecordingBlob }: UseShadowingModeProps) => {
     const { showToast } = useToast();
+    const k = (field: string) => draftKey('shadowing', activeLang, field);
+    const genToken = generationTokenKey('shadowing', activeLang);
+    const writeDraft = useCallback(<T,>(field: string, value: T) => {
+        useLabDraftStore.getState().setDraft<T>(draftKey('shadowing', activeLang, field), value);
+    }, [activeLang]);
 
-    // Core session state
-    const [session, setSession]             = useState<ShadowingSession | null>(null);
-    const [sessionQueue, setSessionQueue]   = useState<ShadowingPhrase[]>([]);
-    const [currentIndex, setCurrentIndex]   = useState(0);
-    const [phase, setPhase]                 = useState<ShadowingPhase>('listen');
-    const [phaseTransition, setPhaseTransition] = useState<PhaseTransition>(null);
-    const [isGenerating, setIsGenerating]   = useState(false);
-    const [sessionComplete, setSessionComplete] = useState(false);
+    // Core session state (conservé en mémoire pendant la navigation)
+    const [session, setSession]             = useDraftState<ShadowingSession | null>(k('session'), null);
+    const [sessionQueue, setSessionQueue]   = useDraftState<ShadowingPhrase[]>(k('sessionQueue'), []);
+    const [currentIndex, setCurrentIndex]   = useDraftState<number>(k('currentIndex'), 0);
+    const [phase, setPhase]                 = useDraftState<ShadowingPhase>(k('phase'), 'listen');
+    const [phaseTransition, setPhaseTransition] = useDraftState<PhaseTransition>(k('phaseTransition'), null);
+    const [isGenerating]                    = useDraftState<boolean>(k('isGenerating'), false);
+    const [sessionComplete, setSessionComplete] = useDraftState<boolean>(k('sessionComplete'), false);
 
     // Config
-    const [duration, setDuration] = useState<SessionDuration>(10);
+    const [duration, setDuration] = useDraftState<SessionDuration>(k('duration'), 10);
 
-    // Timer
-    const [elapsedSeconds, setElapsedSeconds] = useState(0);
+    // Timer (temps conservé, chronomètre toujours en pause au remontage — D12)
+    const [elapsedSeconds, setElapsedSeconds] = useDraftState<number>(k('elapsedSeconds'), 0);
     const [isTimerRunning, setIsTimerRunning] = useState(false);
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -151,7 +159,7 @@ export const useShadowingMode = ({ activeLang, config }: UseShadowingModeProps) 
         stopShadowRecording,
         prepareMicrophone,
         releaseMicrophone,
-    } = useShadowingRecorder(showToast, (k: string) => k);
+    } = useShadowingRecorder(showToast, (key: string) => key, onRecordingBlob);
 
     // Derived
     const targetLangName = (() => {
@@ -191,10 +199,13 @@ export const useShadowingMode = ({ activeLang, config }: UseShadowingModeProps) 
         sourceContext?: { text: string; label: string }
     ) => {
         if (!theme.trim()) { showToast('Veuillez choisir un thème', 'warning'); return; }
-        setIsGenerating(true);
-        setSessionComplete(false);
-        setPhase('listen');
-        setPhaseTransition(null);
+        const genId = useLabDraftStore.getState().beginGeneration(genToken);
+        const isCurrent = () => useLabDraftStore.getState().isGenerationCurrent(genToken, genId);
+
+        writeDraft('isGenerating', true);
+        writeDraft('sessionComplete', false);
+        writeDraft('phase', 'listen');
+        writeDraft('phaseTransition', null);
 
         try {
             const targetCount = DURATION_TO_PHRASE_COUNT[duration];
@@ -210,6 +221,7 @@ export const useShadowingMode = ({ activeLang, config }: UseShadowingModeProps) 
 
             const { apiKey, modelName, apiUrl } = resolveConfig(config);
             const raw = await executeAIRequest(messages, config.provider, apiKey, modelName, apiUrl);
+            if (!isCurrent()) return;
 
             let jsonStr = '';
             const codeBlock = raw.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/);
@@ -230,18 +242,21 @@ export const useShadowingMode = ({ activeLang, config }: UseShadowingModeProps) 
                 .filter((p: ShadowingPhrase) => p.text.trim().length > 0);
 
             const queue = buildQueue(phrases, targetCount);
-            setSession({ theme, targetLanguage: targetLangName, level, phrases });
-            setSessionQueue(queue);
-            setCurrentIndex(0);
-            setElapsedSeconds(0);
+            writeDraft('session', { theme, targetLanguage: targetLangName, level, phrases });
+            writeDraft('sessionQueue', queue);
+            writeDraft('currentIndex', 0);
+            writeDraft('elapsedSeconds', 0);
 
             const repCount = queue.length - phrases.length;
             showToast(`Session ${duration} min — ${phrases.length} phrases + ${repCount} révisions ✓`, 'success');
         } catch (e) {
+            if (!isCurrent()) return;
             console.error('Shadowing generate error:', e);
             showToast('Erreur lors de la génération. Réessayez.', 'error');
         } finally {
-            setIsGenerating(false);
+            if (isCurrent()) {
+                writeDraft('isGenerating', false);
+            }
         }
     };
 
@@ -304,17 +319,21 @@ export const useShadowingMode = ({ activeLang, config }: UseShadowingModeProps) 
     }, [phaseTransition, prepareMicrophone, setShadowAudioSrc]);
 
     const quitSession = useCallback(() => {
+        useLabDraftStore.getState().bumpGeneration(genToken);
         releaseMicrophone();
         pauseTimer();
-        setSession(null);
-        setSessionQueue([]);
-        setCurrentIndex(0);
+        writeDraft('isGenerating', false);
+        writeDraft('session', null);
+        writeDraft('sessionQueue', []);
+        writeDraft('currentIndex', 0);
         setShadowAudioSrc(null);
-        setSessionComplete(false);
-        setElapsedSeconds(0);
-        setPhase('listen');
-        setPhaseTransition(null);
-    }, [pauseTimer, releaseMicrophone, setShadowAudioSrc]);
+        writeDraft('sessionComplete', false);
+        writeDraft('elapsedSeconds', 0);
+        writeDraft('phase', 'listen');
+        writeDraft('phaseTransition', null);
+        writeDraft('recordingBlobs', {});
+        writeDraft('loadedSessionId', null);
+    }, [genToken, pauseTimer, releaseMicrophone, setShadowAudioSrc, writeDraft]);
 
     // ---------------------------------------------------------------------------
     // Native JSON load (bypass AI) — directly inject a ShadowingSession

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useCallback } from 'react';
 import {
     PronunciationChallenge,
     ChallengeOptions,
@@ -13,6 +13,8 @@ import {
     validatePronunciationContent,
 } from '../pronunciationUtils';
 import { useLocalStorage } from '../../../hooks/useLocalStorage';
+import { useDraftState } from '../../../hooks/useDraftState';
+import { draftKey, generationTokenKey, useLabDraftStore } from '../../../stores/useLabDraftStore';
 import { splitIntoSentencesDetailed } from '../../language-lab/sourceImportUtils';
 import { executeAIRequest, ChatMessage, resolveConfig, AIRequestError } from '../../../services/conversationService';
 import { PRONUNCIATION_COACH_PROMPT } from '../../../constants/tutorPrompts';
@@ -38,13 +40,19 @@ interface UsePronunciationCoachProps {
 }
 
 export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePronunciationCoachProps) => {
-    const [pronunciationChallenges, setPronunciationChallenges] = useState<PronunciationChallenge[]>([]);
-    const [pronunciationType, setPronunciationType] = useState<'challenges' | 'dialogue'>('challenges');
-    const [currentChallengeIndex, setCurrentChallengeIndex] = useState(0);
-    const [pronunciationResult, setPronunciationResult] = useState<{score: number, feedback: string} | null>(null);
-    const [isGeneratingChallenges, setIsGeneratingChallenges] = useState(false);
+    const k = (field: string) => draftKey('coach', activeLang, field);
+    const genToken = generationTokenKey('coach', activeLang);
+    const writeDraft = useCallback(<T,>(field: string, value: T) => {
+        useLabDraftStore.getState().setDraft<T>(draftKey('coach', activeLang, field), value);
+    }, [activeLang]);
 
-    // Préférences persistées (D23) — thème/sujet non mémorisés
+    const [pronunciationChallenges, setPronunciationChallenges] = useDraftState<PronunciationChallenge[]>(k('challenges'), []);
+    const [pronunciationType, setPronunciationType] = useDraftState<'challenges' | 'dialogue'>(k('type'), 'challenges');
+    const [currentChallengeIndex, setCurrentChallengeIndex] = useDraftState<number>(k('currentIndex'), 0);
+    const [pronunciationResult, setPronunciationResult] = useDraftState<{score: number, feedback: string} | null>(k('result'), null);
+    const [isGeneratingChallenges] = useDraftState<boolean>(k('isGenerating'), false);
+
+    // Préférences persistées (D23) — thème/sujet conservés en brouillon mémoire pendant la navigation
     const [challengePrefs, setChallengePrefs] = useLocalStorage<ChallengePrefs>(
         'pronunciation_challenge_prefs',
         { count: 10, difficulty: 'progressive' }
@@ -54,15 +62,15 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
         { exchanges: 5, userSpeaker: 'A', level: 'intermediate' }
     );
 
-    const [challengeTheme, setChallengeTheme] = useState('');
-    const [showChallengeSettings, setShowChallengeSettings] = useState(false);
-    const [dialogueTopic, setDialogueTopic] = useState("");
-    const [showTopicInput, setShowTopicInput] = useState(false);
+    const [challengeTheme, setChallengeTheme] = useDraftState<string>(k('challengeTheme'), '');
+    const [showChallengeSettings, setShowChallengeSettings] = useDraftState<boolean>(k('showChallengeSettings'), false);
+    const [dialogueTopic, setDialogueTopic] = useDraftState<string>(k('dialogueTopic'), '');
+    const [showTopicInput, setShowTopicInput] = useDraftState<boolean>(k('showTopicInput'), false);
 
-    const [generationError, setGenerationError] = useState<UserFacingError | null>(null);
-    const [sessionResults, setSessionResults] = useState<PronunciationSessionResult[]>([]);
-    const [sessionFinished, setSessionFinished] = useState(false);
-    const [noSpeech, setNoSpeech] = useState(false);
+    const [generationError, setGenerationError] = useDraftState<UserFacingError | null>(k('generationError'), null);
+    const [sessionResults, setSessionResults] = useDraftState<PronunciationSessionResult[]>(k('sessionResults'), []);
+    const [sessionFinished, setSessionFinished] = useDraftState<boolean>(k('sessionFinished'), false);
+    const [noSpeech, setNoSpeech] = useDraftState<boolean>(k('noSpeech'), false);
 
     const dialogueLevel = dialoguePrefs.level;
     const setDialogueLevel = (level: DialoguePrefs['level']) =>
@@ -80,18 +88,20 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
         | { kind: 'dialogue'; mode: 'dialogue'; options: DialogueOptions }
         | { kind: 'source'; mode: 'ai' | 'as-is'; payload: SourcePayload };
 
-    const lastGenerationRequest = useRef<LastGenerationRequest | null>(null);
+    const [lastGenerationRequestState, setLastGenerationRequestState] = useDraftState<LastGenerationRequest | null>(k('lastRequest'), null);
+    const lastGenerationRequest = { current: lastGenerationRequestState };
 
     const retryLastGeneration = async () => {
-        if (!lastGenerationRequest.current) return;
-        setIsGeneratingChallenges(true);
-        const req = lastGenerationRequest.current;
-        if (req.kind === 'challenges') {
-            await generatePronunciationChallenges('challenges', req.options);
-        } else if (req.kind === 'dialogue') {
-            await generatePronunciationChallenges('dialogue', req.options);
-        } else if (req.kind === 'source') {
-            await generateFromSource(req.mode, req.payload);
+        const req = useLabDraftStore.getState().getDraft<LastGenerationRequest | null>(k('lastRequest'));
+        const reqValue = req.found ? req.value : lastGenerationRequestState;
+        if (!reqValue) return;
+        writeDraft('isGenerating', true);
+        if (reqValue.kind === 'challenges') {
+            await generatePronunciationChallenges('challenges', reqValue.options);
+        } else if (reqValue.kind === 'dialogue') {
+            await generatePronunciationChallenges('dialogue', reqValue.options);
+        } else if (reqValue.kind === 'source') {
+            await generateFromSource(reqValue.mode, reqValue.payload);
         }
     };
 
@@ -108,7 +118,7 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
             : (err instanceof Error ? err.message : String(err));
         const { modelName } = resolveConfig(config);
         const userError = toUserFacingError(code, { provider, online, model: modelName }, rawDetail);
-        setGenerationError(userError);
+        writeDraft('generationError', userError);
         showToast(userError.title, 'error');
         console.error(`[${code}] ${sanitizeTechnicalDetails(rawDetail) ?? ''}`.trim());
     };
@@ -150,12 +160,15 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
         mode: 'challenges' | 'dialogue' = 'challenges',
         explicitOptions?: ChallengeOptions | DialogueOptions
     ) => {
-        setIsGeneratingChallenges(true);
-        setPronunciationChallenges([]);
-        setSessionResults([]);
-        setSessionFinished(false);
-        setNoSpeech(false);
-        setGenerationError(null);
+        const genId = useLabDraftStore.getState().beginGeneration(genToken);
+        const isCurrent = () => useLabDraftStore.getState().isGenerationCurrent(genToken, genId);
+
+        writeDraft('isGenerating', true);
+        writeDraft('challenges', []);
+        writeDraft('sessionResults', []);
+        writeDraft('sessionFinished', false);
+        writeDraft('noSpeech', false);
+        writeDraft('generationError', null);
 
         const resolvedChallengeOpts: ChallengeOptions =
             mode === 'challenges' && explicitOptions && 'difficulty' in explicitOptions
@@ -177,9 +190,9 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
                 };
 
         if (mode === 'challenges') {
-            lastGenerationRequest.current = { kind: 'challenges', mode: 'challenges', options: resolvedChallengeOpts };
+            setLastGenerationRequestState({ kind: 'challenges', mode: 'challenges', options: resolvedChallengeOpts });
         } else {
-            lastGenerationRequest.current = { kind: 'dialogue', mode: 'dialogue', options: resolvedDialogueOpts };
+            setLastGenerationRequestState({ kind: 'dialogue', mode: 'dialogue', options: resolvedDialogueOpts });
         }
 
         try {
@@ -199,11 +212,11 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
 
             const preCheck = runPreChecks(config.provider, apiKey || '', model || '', url || '');
             if (preCheck) {
-                setGenerationError(preCheck);
+                writeDraft('generationError', preCheck);
                 showToast(preCheck.title, 'error');
-                setIsGeneratingChallenges(false);
-                setCurrentChallengeIndex(0);
-                setPronunciationResult(null);
+                writeDraft('isGenerating', false);
+                writeDraft('currentIndex', 0);
+                writeDraft('result', null);
                 return;
             }
 
@@ -214,14 +227,15 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
                 model,
                 url
             );
+            if (!isCurrent()) return;
 
             // Validation de la réponse IA — fin de l'échec silencieux
             const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
             if (fullResponse.trim() === '') {
                 handleGenerationError(new Error('Réponse vide de l\'IA'), config.provider, online, 'EMPTY_RESPONSE');
-                setIsGeneratingChallenges(false);
-                setCurrentChallengeIndex(0);
-                setPronunciationResult(null);
+                writeDraft('isGenerating', false);
+                writeDraft('currentIndex', 0);
+                writeDraft('result', null);
                 return;
             }
 
@@ -229,18 +243,18 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
             if (!json) {
                 const missingJsonCode = classifyMissingJson(fullResponse);
                 handleGenerationError(new Error('Aucun JSON dans la réponse de l\'IA'), config.provider, online, missingJsonCode);
-                setIsGeneratingChallenges(false);
-                setCurrentChallengeIndex(0);
-                setPronunciationResult(null);
+                writeDraft('isGenerating', false);
+                writeDraft('currentIndex', 0);
+                writeDraft('result', null);
                 return;
             }
 
             const validation = validatePronunciationContent(json);
             if (validation.error) {
                 handleGenerationError(new Error(validation.error), config.provider, online, validation.error);
-                setIsGeneratingChallenges(false);
-                setCurrentChallengeIndex(0);
-                setPronunciationResult(null);
+                writeDraft('isGenerating', false);
+                writeDraft('currentIndex', 0);
+                writeDraft('result', null);
                 return;
             }
 
@@ -289,33 +303,39 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
                 }
             }
 
-            setPronunciationChallenges(finalItems);
-            setPronunciationType(isDialogueResult ? 'dialogue' : 'challenges');
-            setCurrentChallengeIndex(0);
-            setPronunciationResult(null);
-            setShowChallengeSettings(false);
-            setShowTopicInput(false);
+            writeDraft('challenges', finalItems);
+            writeDraft('type', isDialogueResult ? 'dialogue' : 'challenges');
+            writeDraft('currentIndex', 0);
+            writeDraft('result', null);
+            writeDraft('showChallengeSettings', false);
+            writeDraft('showTopicInput', false);
         } catch (e) {
+            if (!isCurrent()) return;
             const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
             handleGenerationError(e, config.provider, online);
         } finally {
-            setIsGeneratingChallenges(false);
+            if (isCurrent()) {
+                writeDraft('isGenerating', false);
+            }
         }
     };
 
     const generateFromSource = async (mode: 'native' | 'ai' | 'as-is', payload: SourcePayload) => {
-        setIsGeneratingChallenges(true);
-        setPronunciationChallenges([]);
-        setSessionResults([]);
-        setSessionFinished(false);
-        setPronunciationType('challenges');
-        setCurrentChallengeIndex(0);
-        setPronunciationResult(null);
-        setGenerationError(null);
+        const genId = useLabDraftStore.getState().beginGeneration(genToken);
+        const isCurrent = () => useLabDraftStore.getState().isGenerationCurrent(genToken, genId);
+
+        writeDraft('isGenerating', true);
+        writeDraft('challenges', []);
+        writeDraft('sessionResults', []);
+        writeDraft('sessionFinished', false);
+        writeDraft('type', 'challenges');
+        writeDraft('currentIndex', 0);
+        writeDraft('result', null);
+        writeDraft('generationError', null);
 
         // Mémoriser pour "Réessayer" (uniquement les demandes qui passent par l'IA ou "telles quelles")
         if (mode !== 'native') {
-            lastGenerationRequest.current = { kind: 'source', mode, payload };
+            setLastGenerationRequestState({ kind: 'source', mode, payload });
         }
 
         // Validation du contenu importé : SOURCE_EMPTY / SOURCE_TOO_SHORT (§2.6, C12)
@@ -324,12 +344,12 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
             const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
             if (sourceText.length === 0) {
                 handleGenerationError(new Error('Contenu vide'), config.provider, online, 'SOURCE_EMPTY');
-                setIsGeneratingChallenges(false);
+                writeDraft('isGenerating', false);
                 return;
             }
             if (sourceText.length < 10) {
                 handleGenerationError(new Error('Contenu trop court'), config.provider, online, 'SOURCE_TOO_SHORT');
-                setIsGeneratingChallenges(false);
+                writeDraft('isGenerating', false);
                 return;
             }
         }
@@ -338,7 +358,7 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
             // « Utiliser les phrases telles quelles » — pas d'IA (D6)
             if (mode === 'as-is') {
                 const { phrases, ignored } = splitIntoSentencesDetailed(payload.text);
-                setPronunciationChallenges(phrases.map((p) => ({ text: p, difficulty: undefined })));
+                writeDraft('challenges', phrases.map((p) => ({ text: p, difficulty: undefined })));
                 if (ignored > 0) {
                     showToast(
                         `${ignored} phrase${ignored > 1 ? 's' : ''} ignorée${ignored > 1 ? 's' : ''}`,
@@ -352,7 +372,7 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
             if (mode === 'native') {
                 if (payload.kind === 'shadowing-native') {
                     const phrases = (payload.json as any)?.phrases || [];
-                    setPronunciationChallenges(mapShadowingPhrasesToChallenges(phrases));
+                    writeDraft('challenges', mapShadowingPhrasesToChallenges(phrases));
                 } else if (payload.kind === 'coach-native') {
                     const data = payload.json as any;
                     const arr: any[] = Array.isArray(data.content) ? data.content : (data.challenges || []);
@@ -369,8 +389,8 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
                         speaker: c.speaker ?? (isDialogue ? (i % 2 === 0 ? 'A' : 'B') : undefined),
                         role: c.role ?? (isDialogue ? (i % 2 === 0 ? 'user' : 'ai') : undefined),
                     }));
-                    setPronunciationChallenges(challenges);
-                    if (isDialogue) setPronunciationType('dialogue');
+                    writeDraft('challenges', challenges);
+                    if (isDialogue) writeDraft('type', 'dialogue');
                 }
                 return;
             }
@@ -393,23 +413,24 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
 
             const preCheck = runPreChecks(config.provider, apiKey || '', model || '', url || '');
             if (preCheck) {
-                setGenerationError(preCheck);
+                writeDraft('generationError', preCheck);
                 showToast(preCheck.title, 'error');
-                setIsGeneratingChallenges(false);
-                setCurrentChallengeIndex(0);
-                setPronunciationResult(null);
+                writeDraft('isGenerating', false);
+                writeDraft('currentIndex', 0);
+                writeDraft('result', null);
                 return;
             }
 
             const fullResponse = await executeAIRequest(messages, config.provider, apiKey || '', model || '', url || '');
+            if (!isCurrent()) return;
 
             // Validation de la réponse IA — fin de l'échec silencieux
             const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
             if (fullResponse.trim() === '') {
                 handleGenerationError(new Error('Réponse vide de l\'IA'), config.provider, online, 'EMPTY_RESPONSE');
-                setIsGeneratingChallenges(false);
-                setCurrentChallengeIndex(0);
-                setPronunciationResult(null);
+                writeDraft('isGenerating', false);
+                writeDraft('currentIndex', 0);
+                writeDraft('result', null);
                 return;
             }
 
@@ -417,30 +438,33 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
             if (!json) {
                 const missingJsonCode = classifyMissingJson(fullResponse);
                 handleGenerationError(new Error('Aucun JSON dans la réponse de l\'IA'), config.provider, online, missingJsonCode);
-                setIsGeneratingChallenges(false);
-                setCurrentChallengeIndex(0);
-                setPronunciationResult(null);
+                writeDraft('isGenerating', false);
+                writeDraft('currentIndex', 0);
+                writeDraft('result', null);
                 return;
             }
 
             const validation = validatePronunciationContent(json);
             if (validation.error) {
                 handleGenerationError(new Error(validation.error), config.provider, online, validation.error);
-                setIsGeneratingChallenges(false);
-                setCurrentChallengeIndex(0);
-                setPronunciationResult(null);
+                writeDraft('isGenerating', false);
+                writeDraft('currentIndex', 0);
+                writeDraft('result', null);
                 return;
             }
 
-            setPronunciationChallenges(validation.valid);
-            setPronunciationType('challenges');
-            setCurrentChallengeIndex(0);
-            setPronunciationResult(null);
+            writeDraft('challenges', validation.valid);
+            writeDraft('type', 'challenges');
+            writeDraft('currentIndex', 0);
+            writeDraft('result', null);
         } catch (e) {
+            if (!isCurrent()) return;
             const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
             handleGenerationError(e, config.provider, online);
         } finally {
-            setIsGeneratingChallenges(false);
+            if (isCurrent()) {
+                writeDraft('isGenerating', false);
+            }
         }
     };
 
@@ -522,12 +546,15 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
     };
 
     const quitPronunciation = () => {
-        setPronunciationChallenges([]);
-        setCurrentChallengeIndex(0);
-        setPronunciationResult(null);
-        setSessionResults([]);
-        setSessionFinished(false);
-        setNoSpeech(false);
+        useLabDraftStore.getState().bumpGeneration(genToken);
+        writeDraft('isGenerating', false);
+        writeDraft('challenges', []);
+        writeDraft('currentIndex', 0);
+        writeDraft('result', null);
+        writeDraft('sessionResults', []);
+        writeDraft('sessionFinished', false);
+        writeDraft('noSpeech', false);
+        writeDraft('attempt', 0);
     };
 
     return {

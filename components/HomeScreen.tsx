@@ -245,8 +245,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     {/* Aide */}
                     <button 
                         onClick={onShowHelp} 
-                        className="p-2 bg-white/80 dark:bg-gray-800/80 rounded-xl shadow-sm text-gray-400 hover:text-primary transition-colors border border-transparent hidden sm:flex"
+                        className="p-2 bg-white/80 dark:bg-gray-800/80 rounded-xl shadow-sm text-gray-400 hover:text-primary transition-colors border border-transparent flex items-center justify-center"
                         title="Aide"
+                        aria-label="Aide"
                     >
                         <i className="fas fa-question-circle text-xs"></i>
                     </button>

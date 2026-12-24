@@ -14,6 +14,8 @@ import { AutoAdvanceBar } from './AutoAdvanceBar';
 import { PronunciationRecap, PronunciationSessionResult } from './PronunciationRecap';
 import { useAutoReadMode, SpeakFn } from './hooks/useAutoReadMode';
 import { celebrate } from './celebrations';
+import { useDraftState } from '../../hooks/useDraftState';
+import { draftKey } from '../../stores/useLabDraftStore';
 import type { ChallengePrefs, DialoguePrefs } from './hooks/usePronunciationCoach';
 import type { UserFacingError } from '../../services/aiErrorMessages';
 import type { SavedSourceContent } from '../../types';
@@ -128,18 +130,26 @@ export const PronunciationCoachView: React.FC<PronunciationCoachViewProps> = ({
     onSaveSourceContent,
     initialSourceContent,
 }) => {
-    const source = usePronunciationSource();
-    const [showSourcePanel, setShowSourcePanel] = useState(Boolean(initialSourceContent));
+    const source = usePronunciationSource(activeLang);
+    const [showSourcePanel, setShowSourcePanel] = useDraftState<boolean>(
+        draftKey('coach', activeLang, 'showSourcePanel'),
+        Boolean(initialSourceContent),
+    );
+    const [loadedSourceId, setLoadedSourceId] = useDraftState<string | null>(
+        draftKey('coach', activeLang, 'loadedSourceId'),
+        null,
+    );
 
     useEffect(() => {
-        if (initialSourceContent) {
+        if (initialSourceContent && initialSourceContent.id !== loadedSourceId) {
             source.loadSavedSource(initialSourceContent);
             setShowSourcePanel(true);
+            setLoadedSourceId(initialSourceContent.id);
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [initialSourceContent?.id]);
 
-    const [attempt, setAttempt] = useState(0);
+    const [attempt, setAttempt] = useDraftState<number>(draftKey('coach', activeLang, 'attempt'), 0);
     const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
     const micBtnRef = useRef<HTMLButtonElement>(null);
     const nextBtnRef = useRef<HTMLButtonElement>(null);

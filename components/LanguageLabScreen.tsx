@@ -4,9 +4,12 @@ import { v4 as uuidv4 } from 'uuid';
 import { getThemeGradient } from '../constants/themes';
 import { useTheme } from '../contexts/ThemeContext';
 import { FloatingHeaderToggle } from './ui/FloatingHeaderToggle';
+import { AnchoredPopover } from './ui/AnchoredPopover';
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import { useTTS } from '../hooks/useTTS';
 import { useLocalStorage } from '../hooks/useLocalStorage';
+import { useDraftState } from '../hooks/useDraftState';
+import { draftKey, useLabDraftStore } from '../stores/useLabDraftStore';
 import { ChatMessage, generateLabResponse } from '../services/conversationService';
 import { useAIConfig } from '../contexts/AIConfigContext';
 import { useToast } from '../contexts/ToastContext';
@@ -45,8 +48,6 @@ interface LanguageLabScreenProps {
     onUpdateSession?: (session: ConversationSession | undefined) => void;
     onSaveVocabList?: (vocab: import('../types').SavedVocabList) => void;
     initialVocabList?: import('../types').SavedVocabList;
-    vocabLabCache?: Record<string, any>;
-    onSetVocabLabCache?: React.Dispatch<React.SetStateAction<Record<string, any>>>;
     onNavigateToCurriculum?: () => void;
     onStartFlashcardQuiz?: (setName: string) => void;
     onSaveShadowingSession?: (session: import('../types').SavedShadowingSession) => void;
@@ -71,8 +72,6 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
     onUpdateSession,
     onSaveVocabList,
     initialVocabList,
-    vocabLabCache,
-    onSetVocabLabCache,
     onNavigateToCurriculum,
     onStartFlashcardQuiz,
     onSaveShadowingSession,
@@ -86,32 +85,48 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
     const { showToast } = useToast();
     const { t } = useTranslation();
     const { themeMode, themeStyle } = useTheme();
-    const [targetLang, setTargetLang] = useState(getLanguageCode(tutor));
-    const [activeLang, setActiveLang] = useState(targetLang);
-    const [labMode, setLabMode] = useState<'chat' | 'scenario_list' | 'scenario_play' | 'study' | 'pronunciation' | 'conversation_select' | 'conversation_active' | 'conversation_summary' | 'vocabulary' | 'shadowing'>('chat');
+    const defaultLang = getLanguageCode(tutor);
+    const [storedTutorId, setStoredTutorId] = useDraftState<string | null>('lab:global:tutorId', tutor?.id ?? null);
+    const [activeLang, setActiveLang] = useDraftState<string>('lab:global:activeLang', defaultLang);
+    const [labMode, setLabMode] = useDraftState<'chat' | 'scenario_list' | 'scenario_play' | 'study' | 'pronunciation' | 'conversation_select' | 'conversation_active' | 'conversation_summary' | 'vocabulary' | 'shadowing'>('lab:global:mode', 'chat');
 
-    // Chat Mode Stats
-    const [messages, setMessages] = useState<ChatMessage[]>([]);
-    const [draftMessage, setDraftMessage] = useState('');
-    const [isProcessing, setIsProcessing] = useState(false);
+    // Chat Mode State (conservé en mémoire pendant la navigation)
+    const [messages] = useDraftState<ChatMessage[]>(draftKey('lab', activeLang, 'chatMessages'), []);
+    const [draftMessage, setDraftMessage] = useDraftState<string>(draftKey('lab', activeLang, 'chatDraft'), '');
+    const [isProcessing, setIsProcessing] = useDraftState<boolean>(draftKey('lab', activeLang, 'isProcessing'), false);
     const messagesEndRef = useRef<HTMLDivElement>(null);
-
-    // Vocab session active (communiqué par VocabularyLabTab via onSessionActive)
 
     // Affichage temporaire du header pendant un exercice (bouton flottant)
     const [showHeaderOverride, setShowHeaderOverride] = useState(false);
-    // Réinitialise l'override quand l'utilisateur navigue vers un autre onglet
-    useEffect(() => { setShowHeaderOverride(false); }, [labMode]);
 
+    // Ne réinitialise la langue que si l'utilisateur change réellement de professeur (pas au remontage depuis les Paramètres)
     useEffect(() => {
-        const lang = getLanguageCode(tutor);
-        setTargetLang(lang);
-        setActiveLang(lang);
-    }, [tutor]);
+        if (!tutor) return;
+        if (storedTutorId !== tutor.id) {
+            setStoredTutorId(tutor.id);
+            setActiveLang(getLanguageCode(tutor));
+        }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [tutor?.id]);
 
     // TTS & Speech — pass tutor.id so each professor keeps its own voice preference
     const { speak, availableVoices, selectedVoice, setSelectedVoice } = useTTS(activeLang, tutor?.id);
     const [showVoicePanel, setShowVoicePanel] = useState(false);
+    const voiceButtonRef = useRef<HTMLButtonElement>(null);
+    const selectedVoiceItemRef = useRef<HTMLButtonElement>(null);
+
+    // Réinitialise l'override et ferme le panneau des voix quand l'utilisateur navigue vers un autre onglet
+    useEffect(() => {
+        setShowHeaderOverride(false);
+        setShowVoicePanel(false);
+    }, [labMode]);
+
+    // Fait défiler jusqu'à la voix sélectionnée à l'ouverture du panneau
+    useEffect(() => {
+        if (showVoicePanel) {
+            selectedVoiceItemRef.current?.scrollIntoView?.({ block: 'nearest' });
+        }
+    }, [showVoicePanel]);
     const [pronunAutoMode, setPronunAutoMode] = useLocalStorage<boolean>('pronunciation_auto_mode', false);
     
     // We only need speech recognition for the active screen
@@ -151,36 +166,41 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [listeningStatus]);
 
-    // Cleanup TTS on unmount or tutor change
-    useEffect(() => { 
-        return () => { window.speechSynthesis.cancel(); }; 
-    }, [tutor]);
-
-    // Restores etc...
+    // Cleanup TTS & microphone on unmount
     useEffect(() => {
-        if (initialVocabList) {
-            setLabMode('vocabulary');
-        }
-    }, [initialVocabList?.id]);
+        return () => {
+            window.speechSynthesis.cancel();
+            stopListening();
+        };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [tutor?.id]);
 
-    useEffect(() => {
-        if (initialShadowingSession) {
-            setLabMode('shadowing');
-        }
-    }, [initialShadowingSession?.id]);
+    // Priorité de restauration (D11) : contenu ouvert explicitement depuis la bibliothèque > brouillon > défaut
+    const [lastOpenedId, setLastOpenedId] = useDraftState<string | null>('lab:global:lastOpenedId', null);
 
     useEffect(() => {
-        if (initialSourceContent && initialLabMode) {
-            setLabMode(initialLabMode);
-        }
-    }, [initialSourceContent?.id, initialLabMode]);
-
-    useEffect(() => {
-        if (!initialSession && !initialVocabList && vocabLabCache && vocabLabCache['__active_theme__']) {
+        if (initialVocabList && lastOpenedId !== `vocab:${initialVocabList.id}`) {
+            setLastOpenedId(`vocab:${initialVocabList.id}`);
             setLabMode('vocabulary');
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [initialVocabList?.id]);
+
+    useEffect(() => {
+        if (initialShadowingSession && lastOpenedId !== `shadow:${initialShadowingSession.id}`) {
+            setLastOpenedId(`shadow:${initialShadowingSession.id}`);
+            setLabMode('shadowing');
+        }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [initialShadowingSession?.id]);
+
+    useEffect(() => {
+        if (initialSourceContent && initialLabMode && lastOpenedId !== `source:${initialLabMode}:${initialSourceContent.id}`) {
+            setLastOpenedId(`source:${initialLabMode}:${initialSourceContent.id}`);
+            setLabMode(initialLabMode);
+        }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [initialSourceContent?.id, initialLabMode]);
 
     // Flashcards
     const handlePinMessage = (msg: ChatMessage) => {
@@ -207,26 +227,29 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
 
     const handleSendMessage = async (text: string) => {
         if (!text.trim() || !tutor) return;
+        const langAtSend = activeLang;
+        const msgKey = draftKey('lab', langAtSend, 'chatMessages');
+        const procKey = draftKey('lab', langAtSend, 'isProcessing');
         const userMsg: ChatMessage = { role: 'user', content: text };
-        setMessages(prev => [...prev, userMsg]);
-        setIsProcessing(true);
+        const historyBeforeSend = messages;
+        useLabDraftStore.getState().setDraft<ChatMessage[]>(msgKey, (prev) => [...prev, userMsg], []);
+        useLabDraftStore.getState().setDraft<boolean>(procKey, true);
         setDraftMessage('');
         resetTranscript();
-        
+
         try {
             const responseText = await generateLabResponse(
-                tutor, messages, text, config,
-                { enableCorrection: false, activeLanguage: activeLang, conversationTheme: '' }
+                tutor, historyBeforeSend, text, config,
+                { enableCorrection: false, activeLanguage: langAtSend, conversationTheme: '' }
             );
             const aiMsg: ChatMessage = { role: 'assistant', content: responseText };
-            setMessages(prev => [...prev, aiMsg]);
+            useLabDraftStore.getState().setDraft<ChatMessage[]>(msgKey, (prev) => [...prev, aiMsg], []);
             speak(responseText.split('|||')[0].replace(/\[.*?\]/g, '').trim());
-            
         } catch (error) {
             console.error(error);
-            setMessages(prev => [...prev, { role: 'system', content: t('lab.chat.errorConnection') }]);
+            useLabDraftStore.getState().setDraft<ChatMessage[]>(msgKey, (prev) => [...prev, { role: 'system', content: t('lab.chat.errorConnection') }], []);
         } finally {
-            setIsProcessing(false);
+            useLabDraftStore.getState().setDraft<boolean>(procKey, false);
             setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
         }
     };
@@ -239,12 +262,6 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
         tutor, config, activeLang, speak, resetTranscript, setDraftMessage, () => {}, showToast, t, setLabMode, setIsProcessing, targetedLessonsProps, onSetTargetedLessonsProps, onClearAiGenCache, onUpdateSession, initialSession, labMode
     );
 
-    if (!tutor) return null;
-
-    const bgGradient = getThemeGradient(themeStyle, themeMode);
-    const isDark = themeMode === 'dark';
-    const isLightHeader = !isDark && themeStyle === 'apple';
-
     // Masquer le header pendant les exercices actifs pour gagner de l'espace sur petit écran.
     // Pour le chat : seulement quand une conversation est en cours (messages > 0).
     const isExerciseActive =
@@ -254,6 +271,19 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
         labMode === 'shadowing' ||
         labMode === 'pronunciation' ||
         labMode === 'vocabulary';
+    const isHeaderCollapsed = isExerciseActive && !showHeaderOverride;
+
+    useEffect(() => {
+        if (isHeaderCollapsed) {
+            setShowVoicePanel(false);
+        }
+    }, [isHeaderCollapsed]);
+
+    if (!tutor) return null;
+
+    const bgGradient = getThemeGradient(themeStyle, themeMode);
+    const isDark = themeMode === 'dark';
+    const isLightHeader = !isDark && themeStyle === 'apple';
 
     return (
         <div className={`h-full flex flex-col ${isDark ? 'bg-gray-950 text-gray-100' : 'bg-gray-50 text-gray-800'}`}>
@@ -261,7 +291,7 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
 
             {/* Header principal — masqué pendant un exercice, révélé via le bouton flottant */}
             <div className={`transition-all duration-300 ease-in-out overflow-hidden z-20 relative ${
-                isExerciseActive && !showHeaderOverride ? 'max-h-0 opacity-0 pointer-events-none' : 'max-h-96 opacity-100'
+                isHeaderCollapsed ? 'max-h-0 opacity-0 pointer-events-none' : 'max-h-96 opacity-100'
             }`}>
             <div 
                 className={`pt-12 pb-4 px-6 ${isLightHeader ? 'text-gray-900' : 'text-white'} shadow-md relative z-10 rounded-b-3xl`}
@@ -288,8 +318,11 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
                         {labMode !== 'vocabulary' && labMode !== 'shadowing' && availableVoices.length > 0 && (
                             <div className="relative">
                                 <button
+                                    ref={voiceButtonRef}
                                     onClick={() => setShowVoicePanel(v => !v)}
                                     title="Voix du professeur"
+                                    aria-expanded={showVoicePanel}
+                                    aria-haspopup="dialog"
                                     className={`h-10 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold transition-colors ${
                                         isLightHeader ? 'bg-black/5 hover:bg-black/10 text-gray-800' : 'bg-white/20 hover:bg-white/30 text-white'
                                     }`}
@@ -299,38 +332,47 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
                                     <i className="fas fa-chevron-down text-[9px] opacity-70" />
                                 </button>
 
-                                {showVoicePanel && (
-                                    <>
-                                        {/* Backdrop */}
-                                        <div className="fixed inset-0 z-40" onClick={() => setShowVoicePanel(false)} />
-                                        {/* Panel */}
-                                        <div className="absolute top-12 right-0 w-60 z-50 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-2xl shadow-2xl overflow-hidden">
-                                            <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-                                                <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Voix ({activeLang.toUpperCase()})</span>
-                                                <button onClick={() => setShowVoicePanel(false)} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 w-6 h-6 flex items-center justify-center">
-                                                    <i className="fas fa-times text-xs" />
+                                <AnchoredPopover
+                                    anchorRef={voiceButtonRef}
+                                    isOpen={showVoicePanel}
+                                    onClose={() => setShowVoicePanel(false)}
+                                    align="end"
+                                    width={240}
+                                    ariaLabel={`Voix (${activeLang.toUpperCase()})`}
+                                    className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-2xl shadow-2xl"
+                                >
+                                    <div className="shrink-0 px-3 py-2 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
+                                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Voix ({activeLang.toUpperCase()})</span>
+                                        <button
+                                            onClick={() => setShowVoicePanel(false)}
+                                            aria-label="Fermer la liste des voix"
+                                            className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 w-6 h-6 flex items-center justify-center"
+                                        >
+                                            <i className="fas fa-times text-xs" />
+                                        </button>
+                                    </div>
+                                    <div className="flex-1 min-h-0 overflow-y-auto">
+                                        {availableVoices.map(v => {
+                                            const isSelected = selectedVoice?.name === v.name;
+                                            return (
+                                                <button
+                                                    key={v.name}
+                                                    ref={isSelected ? selectedVoiceItemRef : undefined}
+                                                    onClick={() => { setSelectedVoice(v); setShowVoicePanel(false); }}
+                                                    className={`w-full flex items-center gap-2 px-3 py-2.5 text-left text-xs transition-all hover:bg-gray-50 dark:hover:bg-gray-700/60 ${
+                                                        isSelected
+                                                            ? 'bg-primary/5 dark:bg-primary/10 text-primary font-semibold'
+                                                            : 'text-gray-700 dark:text-gray-300'
+                                                    }`}
+                                                >
+                                                    <i className={`fas fa-${isSelected ? 'check-circle text-primary' : 'circle text-gray-200 dark:text-gray-600'} text-[11px] flex-shrink-0`} />
+                                                    <span className="truncate flex-1">{v.name}</span>
+                                                    {v.localService && <span className="text-[9px] text-gray-400 bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 rounded-full">local</span>}
                                                 </button>
-                                            </div>
-                                            <div className="max-h-52 overflow-y-auto">
-                                                {availableVoices.map(v => (
-                                                    <button
-                                                        key={v.name}
-                                                        onClick={() => { setSelectedVoice(v); setShowVoicePanel(false); }}
-                                                        className={`w-full flex items-center gap-2 px-3 py-2.5 text-left text-xs transition-all hover:bg-gray-50 dark:hover:bg-gray-700/60 ${
-                                                            selectedVoice?.name === v.name
-                                                                ? 'bg-primary/5 dark:bg-primary/10 text-primary font-semibold'
-                                                                : 'text-gray-700 dark:text-gray-300'
-                                                        }`}
-                                                    >
-                                                        <i className={`fas fa-${selectedVoice?.name === v.name ? 'check-circle text-primary' : 'circle text-gray-200 dark:text-gray-600'} text-[11px] flex-shrink-0`} />
-                                                        <span className="truncate flex-1">{v.name}</span>
-                                                        {v.localService && <span className="text-[9px] text-gray-400 bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 rounded-full">local</span>}
-                                                    </button>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    </>
-                                )}
+                                            );
+                                        })}
+                                    </div>
+                                </AnchoredPopover>
                             </div>
                         )}
 
@@ -538,8 +580,6 @@ export const LanguageLabScreen: React.FC<LanguageLabScreenProps> = ({
                     onAddCards={onAddCards}
                     onSaveVocabList={onSaveVocabList}
                     initialVocab={initialVocabList}
-                    vocabLabCache={vocabLabCache}
-                    onSetVocabLabCache={onSetVocabLabCache}
                     tutorId={tutor.id}
                     onLaunchQuiz={onStartFlashcardQuiz}
                 />

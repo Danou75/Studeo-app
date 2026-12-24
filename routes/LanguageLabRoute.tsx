@@ -22,7 +22,6 @@ export default function LanguageLabRoute() {
     const { guestTutors } = useTutorStore();
     const {
         targetedLessons, setTargetedLessons,
-        vocabLabCache,   setVocabLabCache,
     } = useUIStore();
 
     // ── État transitoire passé via navigate('/language-lab', { state: { session | vocab | shadowingSession | sourceContent } })
@@ -84,8 +83,6 @@ export default function LanguageLabRoute() {
                 }}
                 onSaveVocabList={coordinator.handleSaveVocabList}
                 initialVocabList={initialVocabList}
-                vocabLabCache={vocabLabCache}
-                onSetVocabLabCache={setVocabLabCache}
                 onNavigateToCurriculum={() => navigate('/curriculum')}
                 onStartFlashcardQuiz={(setName) => {
                     flashcards.setCurrentSetName(setName);

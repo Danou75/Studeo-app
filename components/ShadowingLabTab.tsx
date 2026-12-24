@@ -6,6 +6,9 @@ import { RecordingsPlayAllButton } from './language-lab/RecordingsPlayAllButton'
 import { parseMdContent, detectJsonKind, jsonToContextText, buildJsonPreview, JsonKind } from './language-lab/sourceImportUtils';
 import { useToast } from '../contexts/ToastContext';
 import { useTTS } from '../hooks/useTTS';
+import { AnchoredPopover } from './ui/AnchoredPopover';
+import { useDraftState } from '../hooks/useDraftState';
+import { draftKey, useLabDraftStore } from '../stores/useLabDraftStore';
 import { Tutor, SavedShadowingSession, SavedSourceContent } from '../types';
 
 // ---------------------------------------------------------------------------
@@ -88,38 +91,45 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
     // ── TTS ──────────────────────────────────────────────────────────────────
     const { availableVoices, selectedVoice, setSelectedVoice } = useTTS(activeLang, tutor?.id);
     const [showVoicePanel, setShowVoicePanel] = useState(false);
+    const setupVoiceBtnRef = useRef<HTMLButtonElement>(null);
+    const sessionVoiceBtnRef = useRef<HTMLButtonElement>(null);
 
-    // ── Theme/level UI ───────────────────────────────────────────────────────
-    const [selectedTheme, setSelectedTheme] = useState('');
-    const [customTheme, setCustomTheme]     = useState('');
-    const [level, setLevel] = useState<'débutant' | 'intermédiaire' | 'avancé'>('intermédiaire');
-    const [filterLevel, setFilterLevel] = useState<string>('all');
-    const [sessionSaved, setSessionSaved] = useState(false);
+    const k = (field: string) => draftKey('shadowing', activeLang, field);
 
+    // ── Theme/level UI (conservé en mémoire pendant la navigation) ──────────
+    const [selectedTheme, setSelectedTheme] = useDraftState<string>(k('selectedTheme'), '');
+    const [customTheme, setCustomTheme]     = useDraftState<string>(k('customTheme'), '');
+    const [level, setLevel] = useDraftState<'débutant' | 'intermédiaire' | 'avancé'>(k('level'), 'intermédiaire');
+    const [filterLevel, setFilterLevel] = useDraftState<string>(k('filterLevel'), 'all');
+    const [sessionSaved, setSessionSaved] = useDraftState<boolean>(k('sessionSaved'), false);
 
     // ── Source mode: theme / file / transcript / json ─────────────────────────
-    const [contentMode, setContentMode] = useState<'theme' | 'file' | 'transcript' | 'json'>('theme');
+    const [contentMode, setContentMode] = useDraftState<'theme' | 'file' | 'transcript' | 'json'>(k('contentMode'), 'theme');
 
     // file tab
-    const [fileContent, setFileContent] = useState('');
-    const [filePreview, setFilePreview] = useState('');
-    const [fileName, setFileName]       = useState('');
+    const [fileContent, setFileContent] = useDraftState<string>(k('fileContent'), '');
+    const [filePreview, setFilePreview] = useDraftState<string>(k('filePreview'), '');
+    const [fileName, setFileName]       = useDraftState<string>(k('fileName'), '');
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     // transcript tab
-    const [transcriptContent, setTranscriptContent] = useState('');
+    const [transcriptContent, setTranscriptContent] = useDraftState<string>(k('transcriptContent'), '');
 
     // json tab
-    const [jsonData, setJsonData]         = useState<any>(null);
-    const [jsonFileName, setJsonFileName] = useState('');
-    const [jsonKind, setJsonKind]         = useState<JsonKind | null>(null);
-    const [jsonPreview, setJsonPreview]   = useState<string[]>([]);
+    const [jsonData, setJsonData]         = useDraftState<any>(k('jsonData'), null);
+    const [jsonFileName, setJsonFileName] = useDraftState<string>(k('jsonFileName'), '');
+    const [jsonKind, setJsonKind]         = useDraftState<JsonKind | null>(k('jsonKind'), null);
+    const [jsonPreview, setJsonPreview]   = useDraftState<string[]>(k('jsonPreview'), []);
     const jsonFileInputRef = useRef<HTMLInputElement>(null);
-    const [sourceSaved, setSourceSaved]   = useState(false);
+    const [sourceSaved, setSourceSaved]   = useDraftState<boolean>(k('sourceSaved'), false);
+
+    const [loadedSourceId, setLoadedSourceId]   = useDraftState<string | null>(k('loadedSourceId'), null);
+    const [loadedSessionId, setLoadedSessionId] = useDraftState<string | null>(k('loadedSessionId'), null);
 
     // Pré-chargement d'une source sauvegardée depuis Mes Leçons & Programmes (D11)
     useEffect(() => {
-        if (!initialSourceContent) return;
+        if (!initialSourceContent || initialSourceContent.id === loadedSourceId) return;
+        setLoadedSourceId(initialSourceContent.id);
         setSourceSaved(false);
         if (initialSourceContent.kind === 'md') {
             setContentMode('file');
@@ -138,13 +148,15 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
             setJsonKind(kind);
             setJsonPreview(buildJsonPreview(data, kind).items);
         }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [initialSourceContent?.id]);
 
     useEffect(() => {
         setSourceSaved(false);
-    }, [contentMode, fileContent, transcriptContent, jsonData]);
+    }, [contentMode, fileContent, transcriptContent, jsonData, setSourceSaved]);
 
-    // ── Session recordings ───────────────────────────────────────────────────
+    // ── Session recordings (stockés en Blob dans le magasin de brouillons) ──
+    const [recordingBlobs] = useDraftState<Record<string, Blob>>(k('recordingBlobs'), {});
     const [sessionRecordings, setSessionRecordings] = useState<Record<string, string>>({});
     const pendingRecKeyRef = useRef<string | null>(null);
     const { showToast } = useToast();
@@ -154,15 +166,44 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
     const player = useSequentialAudioPlayer({ onError: handlePlayerError });
     const stopPlayer = player.stop;
 
+    // Recréer et libérer les URLs des enregistrements depuis les Blobs conservés
+    useEffect(() => {
+        const urls: Record<string, string> = {};
+        for (const [recKey, blob] of Object.entries(recordingBlobs)) {
+            urls[recKey] = URL.createObjectURL(blob);
+        }
+        setSessionRecordings(urls);
+        return () => {
+            Object.values(urls).forEach((u) => URL.revokeObjectURL(u));
+        };
+    }, [recordingBlobs]);
+
+    const handleRecordingBlob = useCallback((blob: Blob | null) => {
+        if (!blob || !pendingRecKeyRef.current) return;
+        const recKey = pendingRecKeyRef.current;
+        pendingRecKeyRef.current = null;
+        useLabDraftStore.getState().setDraft<Record<string, Blob>>(
+            draftKey('shadowing', activeLang, 'recordingBlobs'),
+            (prev) => ({ ...prev, [recKey]: blob }),
+            {},
+        );
+    }, [activeLang]);
+
     // ── Auto-sequence ────────────────────────────────────────────────────────
     const autoTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
     // ── Core hook ─────────────────────────────────────────────────────────────
-    const shadow = useShadowingMode({ activeLang, config });
+    const shadow = useShadowingMode({ activeLang, config, onRecordingBlob: handleRecordingBlob });
 
-    // Auto-load a saved session when navigating from Mes Leçons
+    // Si une session active est restaurée depuis le brouillon au montage, ne pas relancer
+    // automatiquement le micro, la synthèse vocale ni le chronomètre (D12).
+    const skipAutoOnRestoreRef = useRef<boolean>(Boolean(shadow.session));
+
+    // Auto-load a saved session when navigating from Mes Leçons (D11)
     useEffect(() => {
-        if (initialSession && shadow.loadNativeSession) {
+        if (initialSession && initialSession.id !== loadedSessionId && shadow.loadNativeSession) {
+            setLoadedSessionId(initialSession.id);
+            skipAutoOnRestoreRef.current = false;
             shadow.loadNativeSession({
                 theme:          initialSession.theme,
                 targetLanguage: initialSession.targetLanguage,
@@ -262,6 +303,10 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
 
     useEffect(() => {
         if (!shadow.session || !shadow.currentPhrase || shadow.phaseTransition) return;
+        if (skipAutoOnRestoreRef.current) {
+            skipAutoOnRestoreRef.current = false;
+            return;
+        }
         clearAutoSeq();
         const phrase = shadow.currentPhrase;
 
@@ -296,15 +341,6 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
 
     useEffect(() => () => clearAutoSeq(), [clearAutoSeq]);
 
-    // ── Store recordings ──────────────────────────────────────────────────────
-    useEffect(() => {
-        if (shadow.shadowAudioSrc && pendingRecKeyRef.current) {
-            const key = pendingRecKeyRef.current;
-            setSessionRecordings(prev => ({ ...prev, [key]: shadow.shadowAudioSrc! }));
-            pendingRecKeyRef.current = null;
-        }
-    }, [shadow.shadowAudioSrc]);
-
     const handleNext = useCallback(() => {
         clearAutoSeq();
         if (shadow.isRecordingShadow && shadow.currentPhrase) {
@@ -321,14 +357,17 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
     }, [clearAutoSeq, shadow]);
 
     useEffect(() => {
-        if (shadow.session && shadow.currentIndex === 0 && shadow.phase === 'listen') {
+        if (shadow.session && shadow.currentIndex === 0 && shadow.phase === 'listen' && !skipAutoOnRestoreRef.current) {
             shadow.startTimer();
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [shadow.session]);
 
     useEffect(() => {
-        if (!shadow.session) setSessionRecordings({});
+        if (!shadow.session) {
+            setSessionRecordings({});
+        }
+        setShowVoicePanel(false);
     }, [shadow.session]);
 
     useEffect(() => {
@@ -350,14 +389,28 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
                     <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
                         <span>Prosodie & fluidité en </span><strong>{shadow.targetLangName}</strong>
                     </p>
-                    <button onClick={() => setShowVoicePanel(p => !p)}
+                    <button
+                        ref={setupVoiceBtnRef}
+                        onClick={() => setShowVoicePanel(p => !p)}
+                        aria-expanded={showVoicePanel}
+                        aria-haspopup="dialog"
                         className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-100 dark:bg-gray-700 text-xs text-gray-600 dark:text-gray-300 hover:bg-primary/10 hover:text-primary transition-all"
                     >
                         <i className="fas fa-microphone-alt text-primary text-[10px]" />
                         <span className="truncate max-w-[180px]">{selectedVoice?.name || 'Voix par défaut'}</span>
                         <i className={`fas fa-chevron-${showVoicePanel ? 'up' : 'down'} text-[9px] text-gray-400`} />
                     </button>
-                    {showVoicePanel && <VoicePanel voices={availableVoices} selected={selectedVoice} onSelect={v => { setSelectedVoice(v); setShowVoicePanel(false); }} onClose={() => setShowVoicePanel(false)} />}
+                    <AnchoredPopover
+                        anchorRef={setupVoiceBtnRef}
+                        isOpen={showVoicePanel}
+                        onClose={() => setShowVoicePanel(false)}
+                        align="center"
+                        width={260}
+                        ariaLabel="Voix disponibles"
+                        className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-2xl shadow-2xl"
+                    >
+                        <VoicePanel voices={availableVoices} selected={selectedVoice} onSelect={v => { setSelectedVoice(v); setShowVoicePanel(false); }} onClose={() => setShowVoicePanel(false)} />
+                    </AnchoredPopover>
                 </div>
 
                 {/* Flow info */}
@@ -812,14 +865,27 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
                     <div className="flex items-center gap-2">
                         <span className="font-medium text-gray-600 dark:text-gray-300">{shadow.currentIndex + 1} / {total}{phrase.isRepetition && <span className="ml-1 text-orange-400 text-[10px]">🔄</span>}</span>
                         <div className="relative">
-                            <button onClick={() => setShowVoicePanel(p => !p)} className="w-6 h-6 rounded-full bg-gray-100 dark:bg-gray-700 hover:bg-primary/10 hover:text-primary flex items-center justify-center transition-all" title={selectedVoice?.name}>
+                            <button
+                                ref={sessionVoiceBtnRef}
+                                onClick={() => setShowVoicePanel(p => !p)}
+                                aria-expanded={showVoicePanel}
+                                aria-haspopup="dialog"
+                                className="w-6 h-6 rounded-full bg-gray-100 dark:bg-gray-700 hover:bg-primary/10 hover:text-primary flex items-center justify-center transition-all"
+                                title={selectedVoice?.name}
+                            >
                                 <i className="fas fa-microphone-alt text-[9px]" />
                             </button>
-                            {showVoicePanel && (
-                                <div className="absolute right-0 top-8 z-50 w-60">
-                                    <VoicePanel voices={availableVoices} selected={selectedVoice} onSelect={v => { setSelectedVoice(v); setShowVoicePanel(false); }} onClose={() => setShowVoicePanel(false)} />
-                                </div>
-                            )}
+                            <AnchoredPopover
+                                anchorRef={sessionVoiceBtnRef}
+                                isOpen={showVoicePanel}
+                                onClose={() => setShowVoicePanel(false)}
+                                align="end"
+                                width={240}
+                                ariaLabel="Voix disponibles"
+                                className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-2xl shadow-2xl"
+                            >
+                                <VoicePanel voices={availableVoices} selected={selectedVoice} onSelect={v => { setSelectedVoice(v); setShowVoicePanel(false); }} onClose={() => setShowVoicePanel(false)} />
+                            </AnchoredPopover>
                         </div>
                     </div>
                 </div>
@@ -900,27 +966,42 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
 // ---------------------------------------------------------------------------
 
 const VoicePanel: React.FC<{ voices: SpeechSynthesisVoice[]; selected: SpeechSynthesisVoice | null; onSelect: (v: SpeechSynthesisVoice) => void; onClose: () => void }> =
-    ({ voices, selected, onSelect, onClose }) => (
-        <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-2xl shadow-2xl overflow-hidden">
-            <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Voix disponibles</span>
-                <button onClick={onClose} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 w-6 h-6 flex items-center justify-center"><i className="fas fa-times text-xs" /></button>
+    ({ voices, selected, onSelect, onClose }) => {
+        const selectedRef = useRef<HTMLButtonElement>(null);
+
+        useEffect(() => {
+            selectedRef.current?.scrollIntoView?.({ block: 'nearest' });
+        }, []);
+
+        return (
+            <div className="flex flex-col min-h-0 flex-1 overflow-hidden">
+                <div className="shrink-0 px-3 py-2 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
+                    <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Voix disponibles</span>
+                    <button onClick={onClose} aria-label="Fermer la liste des voix" className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 w-6 h-6 flex items-center justify-center"><i className="fas fa-times text-xs" /></button>
+                </div>
+                <div className="flex-1 min-h-0 overflow-y-auto">
+                    {voices.length === 0
+                        ? <p className="px-3 py-4 text-xs text-gray-400 text-center">Aucune voix disponible pour cette langue</p>
+                        : voices.map(v => {
+                            const isSelected = selected?.name === v.name;
+                            return (
+                                <button
+                                    key={v.name}
+                                    ref={isSelected ? selectedRef : undefined}
+                                    onClick={() => onSelect(v)}
+                                    className={`w-full flex items-center gap-2 px-3 py-2.5 text-left text-xs transition-all hover:bg-gray-50 dark:hover:bg-gray-700/60 ${isSelected ? 'bg-primary/5 dark:bg-primary/10 text-primary font-semibold' : 'text-gray-700 dark:text-gray-300'}`}
+                                >
+                                    <i className={`fas fa-${isSelected ? 'check-circle text-primary' : 'circle text-gray-200 dark:text-gray-600'} text-[11px] flex-shrink-0`} />
+                                    <span className="truncate flex-1">{v.name}</span>
+                                    {v.localService && <span className="text-[9px] text-gray-400 bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 rounded-full">local</span>}
+                                </button>
+                            );
+                        })
+                    }
+                </div>
             </div>
-            <div className="max-h-52 overflow-y-auto">
-                {voices.length === 0
-                    ? <p className="px-3 py-4 text-xs text-gray-400 text-center">Aucune voix disponible pour cette langue</p>
-                    : voices.map(v => (
-                        <button key={v.name} onClick={() => onSelect(v)}
-                            className={`w-full flex items-center gap-2 px-3 py-2.5 text-left text-xs transition-all hover:bg-gray-50 dark:hover:bg-gray-700/60 ${selected?.name === v.name ? 'bg-primary/5 dark:bg-primary/10 text-primary font-semibold' : 'text-gray-700 dark:text-gray-300'}`}>
-                            <i className={`fas fa-${selected?.name === v.name ? 'check-circle text-primary' : 'circle text-gray-200 dark:text-gray-600'} text-[11px] flex-shrink-0`} />
-                            <span className="truncate flex-1">{v.name}</span>
-                            {v.localService && <span className="text-[9px] text-gray-400 bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 rounded-full">local</span>}
-                        </button>
-                    ))
-                }
-            </div>
-        </div>
-    );
+        );
+    };
 
 const RecordingSection: React.FC<{
     title: string;

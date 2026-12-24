@@ -1,5 +1,10 @@
 import '@testing-library/jest-dom';
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
+import { useLabDraftStore } from '../stores/useLabDraftStore';
+
+afterEach(() => {
+    useLabDraftStore.getState().resetAll();
+});
 
 // Mock idb-keyval : jsdom n'implémente pas IndexedDB. Sans ce mock, les stores
 // Zustand persistés (flashcards, gamification, quiz, study content) produisent

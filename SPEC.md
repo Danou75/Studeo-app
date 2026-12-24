@@ -279,10 +279,10 @@ Règles :
 - [ ] Contrôler le déploiement Vercel et la mise à jour de la PWA
 
 ### I. Release Tauri
-- [ ] **GO #2 de Daniel**
-- [ ] Ne créer aucun tag `v*` tant que `release.yml` n'est pas neutralisé
-- [ ] `scripts/deploy-update.sh <version>` (macOS aarch64, clé `~/.tauri/studeo.key`)
-- [ ] Vérifier `releases/latest.json`
+- [x] **GO #2 de Daniel**
+- [x] Ne créer aucun tag `v*` tant que `release.yml` n'est pas neutralisé *(vérifié : `release.yml` est uniquement `workflow_dispatch`)*
+- [x] `scripts/deploy-update.sh <version>` (macOS aarch64, clé `~/.tauri/studeo.key`)
+- [x] Vérifier `releases/latest.json`
 - [ ] Tester la mise à jour depuis la version 3.3.4
 
 ---

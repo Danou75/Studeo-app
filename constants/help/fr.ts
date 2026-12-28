@@ -428,14 +428,14 @@ export const HELP_GUIDE_FR: HelpGuideData = {
                     route: '/language-lab',
                     keywords: ['shadowing', 'prosodie', 'écoute', 'guidé', 'aveugle', 'durée', 'enregistrement', 'visuel rapide', 'transcript', 'mot à mot'],
                     purpose:
-                        'Travailler la prosodie, le rythme et l’intonation en mode Classique (3 phases progressives : Écoute active, Shadowing guidé ×2, Shadowing aveugle) ou en mode Visuel rapide (lecture mot à mot synchronisée et répétition automatique sans IA).',
+                        'Travailler la prosodie, le rythme et l’intonation en mode Classique (3 phases progressives : Écoute active, Shadowing guidé ×2, Shadowing aveugle) ou en mode Visuel rapide (lecture mot à mot synchronisée et répétition automatique).',
                     access: 'Labo de Langues > onglet Shadowing.',
                     steps: [
-                        'Choisissez le mode : « Classique » (par défaut) ou « Visuel rapide ».',
-                        'En mode Classique : choisissez la durée (10, 15 ou 20 min), le niveau et une source (thème, fichier .md/.txt, transcript ou JSON), puis lancez la session avec enregistrement automatique en phases Guidé et Aveugle.',
-                        'En mode Visuel rapide : importez un « Transcript », une « Liste », un fichier « .md / .txt » ou un « JSON » (jusqu’à 200 phrases, sans IA), ajustez l’aperçu (« Commencer ici », « Arrêter ici » ou case par case), réglez le rythme (« Calme », « Normal », « Rapide »), les répétitions (×1 à ×3) et la vitesse, puis cliquez sur « Démarrer ».',
-                        'Pendant la lecture automatique (« Écoutez » puis « À vous »), utilisez Espace (pause), ← / → (précédent / suivant), R (réécouter) ou Échap (quitter).',
-                        'Vous pouvez aussi cliquer sur « Sauvegarder cette source » pour la réutiliser depuis Mes Leçons.',
+                        'Choisissez la durée (mode Classique : 10, 15 ou 20 min), le niveau et votre source : Thème (ou liste collée sur plusieurs lignes), Fichier .md / .txt, Transcript ou JSON.',
+                        'Lancez ensuite le mode souhaité : « Classique (N min) » (avec enregistrement automatique en phases Guidé et Aveugle) ou « Visuel rapide ».',
+                        'En mode Visuel rapide : vérifiez l’aperçu des phrases (générées par l’IA pour un thème, ou lues telles quelles pour un transcript, une liste, un fichier ou un JSON), ajustez les phrases (« Commencer ici », « Arrêter ici » ou case par case), réglez le temps de réponse (« Calme », « Normal », « Rapide »), les répétitions (×1 à ×3) et le débit de la voix (« Lent », « Normal », « Rapide »), puis cliquez sur « Démarrer ».',
+                        'Pendant la lecture automatique (« Écoutez » puis « À vous »), utilisez Espace (pause), ← / → (précédent / suivant), R (réécouter) ou Échap (quitter vers les réglages). « ← Changer de source » ou « Nouveau contenu » ramènent à l’écran principal.',
+                        'Vous pouvez aussi cliquer sur « Sauvegarder cette source » sur l’écran principal pour la réutiliser depuis Mes Leçons.',
                     ],
                     troubleshooting: [
                         {

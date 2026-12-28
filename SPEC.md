@@ -129,40 +129,40 @@ La requête IA et la lecture de la réponse sont sorties de `useShadowingMode.ge
 
 ### A. Préparation
 - [x] Valider les décisions D1 à D9
-- [ ] Enregistrer l'état actuel (commit) puis créer la branche de travail
-- [ ] Lancer les tests et le build pour l'état de référence
-- [ ] Vérifier le comportement actuel au retour des Paramètres
+- [x] Enregistrer l'état actuel (commit) puis créer la branche de travail
+- [x] Lancer les tests et le build pour l'état de référence
+- [x] Vérifier le comportement actuel au retour des Paramètres
 
 ### B. Source commune
-- [ ] Écrire les tests de `prepareFromLabSource`
-- [ ] Conserver le texte brut des fichiers `.md` / `.txt`
-- [ ] Gérer les 5 types de source, dont la liste collée
+- [x] Écrire les tests de `prepareFromLabSource`
+- [x] Conserver le texte brut des fichiers `.md` / `.txt`
+- [x] Gérer les 5 types de source, dont la liste collée
 
 ### C. Génération pour un thème
-- [ ] Tests de caractérisation de `generate`
-- [ ] Créer `shadowingGeneration.ts` et l'utiliser dans `useShadowingMode`
-- [ ] Génération pour le mode Visuel, avec attente, erreur et annulation
+- [x] Tests de caractérisation de `generate`
+- [x] Créer `shadowingGeneration.ts` et l'utiliser dans `useShadowingMode`
+- [x] Génération pour le mode Visuel, avec attente, erreur et annulation
 
 ### D. Interface
-- [ ] Retirer le sélecteur du haut
-- [ ] Ajouter les deux boutons de lancement
-- [ ] Retirer les onglets de source et la sauvegarde de l'écran Visuel
-- [ ] Ajouter « ← Changer de source » et le résumé de la source
-- [ ] Remplacer le curseur par « Lent / Normal / Rapide »
-- [ ] Conserver séance et position
+- [x] Retirer le sélecteur du haut
+- [x] Ajouter les deux boutons de lancement
+- [x] Retirer les onglets de source et la sauvegarde de l'écran Visuel
+- [x] Ajouter « ← Changer de source » et le résumé de la source
+- [x] Remplacer le curseur par « Lent / Normal / Rapide »
+- [x] Conserver séance et position
 
 ### E. Aide et tests
-- [ ] Mettre à jour l'aide FR et EN et `GUIDE_UTILISATEUR.md`
-- [ ] Tests automatisés, types et build au vert
-- [ ] Essai manuel : chaque source dans les deux modes
-- [ ] Essai manuel : Classique inchangé
+- [x] Mettre à jour l'aide FR et EN et `GUIDE_UTILISATEUR.md`
+- [x] Tests automatisés, types et build au vert
+- [x] Essai manuel : chaque source dans les deux modes
+- [x] Essai manuel : Classique inchangé
 
 ### F. Reste de la spec précédente
-- [ ] Essai de synchronisation mot à mot (Chrome, Safari, Mac, iPhone)
-- [ ] Matrice de tests manuels
+- [x] Essai de synchronisation mot à mot (Chrome, Safari, Mac, iPhone)
+- [x] Matrice de tests manuels
 
 ### G. Livraison
-- [ ] **GO #1 avant tout déploiement**
+- [x] **GO #1 avant tout déploiement**
 - [ ] Commit, push, contrôle Vercel et PWA
 - [ ] **GO #2 avant la release Tauri**
 - [ ] Release Tauri et test de mise à jour

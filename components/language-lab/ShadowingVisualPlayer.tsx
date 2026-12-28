@@ -3,9 +3,17 @@ import { VisualPhraseItem, VisualRhythm } from './visualShadowingUtils';
 import { useVisualShadowing } from './hooks/useVisualShadowing';
 import { AnchoredPopover } from '../ui/AnchoredPopover';
 
+export interface VisualPlayerPosition {
+    phraseIndex: number;
+    repetitionIndex: number;
+    elapsedSessionMs: number;
+}
+
 interface ShadowingVisualPlayerProps {
     phrases: VisualPhraseItem[];
     startIndex?: number;
+    initialPosition?: VisualPlayerPosition | null;
+    onPositionChange?: (pos: VisualPlayerPosition) => void;
     lang: string;
     targetLangName: string;
     availableVoices: SpeechSynthesisVoice[];
@@ -16,6 +24,7 @@ interface ShadowingVisualPlayerProps {
     repetitions: number;
     showTranslation: boolean;
     onQuit: () => void;
+    onNewContent?: () => void;
 }
 
 function formatDuration(ms: number): string {
@@ -33,6 +42,8 @@ export function sortVoicesLocalFirst(voices: SpeechSynthesisVoice[]): SpeechSynt
 export const ShadowingVisualPlayer: React.FC<ShadowingVisualPlayerProps> = ({
     phrases,
     startIndex = 0,
+    initialPosition,
+    onPositionChange,
     lang,
     targetLangName,
     availableVoices,
@@ -43,6 +54,7 @@ export const ShadowingVisualPlayer: React.FC<ShadowingVisualPlayerProps> = ({
     repetitions,
     showTranslation,
     onQuit,
+    onNewContent,
 }) => {
     const engine = useVisualShadowing({
         phrases,
@@ -57,11 +69,23 @@ export const ShadowingVisualPlayer: React.FC<ShadowingVisualPlayerProps> = ({
     const [showVoicePopover, setShowVoicePopover] = useState(false);
     const voiceBtnRef = useRef<HTMLButtonElement>(null);
 
-    // Démarrage automatique au montage (le clic sur "Démarrer" débloque la voix sur iOS)
+    // Démarrage automatique au montage, ou reprise en pause au retour des Paramètres (D8/R6)
     useEffect(() => {
-        engine.start(startIndex);
+        if (initialPosition) {
+            engine.restorePaused(initialPosition);
+        } else {
+            engine.start(startIndex);
+        }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    useEffect(() => {
+        onPositionChange?.({
+            phraseIndex: engine.phraseIndex,
+            repetitionIndex: engine.repetitionIndex,
+            elapsedSessionMs: engine.elapsedSessionMs,
+        });
+    }, [engine.phraseIndex, engine.repetitionIndex, engine.elapsedSessionMs, onPositionChange]);
 
     // Raccourcis clavier (actifs uniquement dans le lecteur)
     useEffect(() => {
@@ -139,7 +163,13 @@ export const ShadowingVisualPlayer: React.FC<ShadowingVisualPlayerProps> = ({
                     </button>
                     <button
                         type="button"
-                        onClick={engine.quit}
+                        onClick={() => {
+                            if (onNewContent) {
+                                onNewContent();
+                            } else {
+                                engine.quit();
+                            }
+                        }}
                         className="flex-1 py-3 px-4 rounded-xl font-bold text-sm border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors motion-reduce:transition-none"
                     >
                         Nouveau contenu

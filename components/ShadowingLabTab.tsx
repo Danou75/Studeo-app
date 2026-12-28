@@ -4,8 +4,9 @@ import { useShadowingMode, ShadowingPhase, SessionDuration } from './language-la
 import { useSequentialAudioPlayer, PlaylistItem, SequentialAudioPlayer } from './language-lab/hooks/useSequentialAudioPlayer';
 import { RecordingsPlayAllButton } from './language-lab/RecordingsPlayAllButton';
 import { parseMdContent, detectJsonKind, jsonToContextText, buildJsonPreview, JsonKind } from './language-lab/sourceImportUtils';
-import { ShadowingVisualSetup, VisualLaunchPayload } from './language-lab/ShadowingVisualSetup';
-import { ShadowingVisualPlayer } from './language-lab/ShadowingVisualPlayer';
+import { ShadowingVisualSetup, VisualLabSourceInput, VisualLaunchPayload } from './language-lab/ShadowingVisualSetup';
+import { ShadowingVisualPlayer, VisualPlayerPosition } from './language-lab/ShadowingVisualPlayer';
+import { isMultilineInput } from './language-lab/visualShadowingUtils';
 import { useToast } from '../contexts/ToastContext';
 import { useTTS } from '../hooks/useTTS';
 import { AnchoredPopover } from './ui/AnchoredPopover';
@@ -105,19 +106,17 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
     const [filterLevel, setFilterLevel] = useDraftState<string>(k('filterLevel'), 'all');
     const [sessionSaved, setSessionSaved] = useDraftState<boolean>(k('sessionSaved'), false);
 
-    // ── Mode Shadowing : Classique (défaut) ou Visuel rapide ─────────────────
-    const [labMode, setLabMode] = useDraftState<'classic' | 'visual'>(k('labMode'), 'classic');
-    const [visualSession, setVisualSession] = useState<VisualLaunchPayload | null>(null);
-
-    useEffect(() => {
-        setVisualSession(null);
-    }, [activeLang]);
+    // ── État Visuel rapide (conservé dans useLabDraftStore, D8) ──────────────
+    const [visualSetupOpen, setVisualSetupOpen] = useDraftState<boolean>(k('visualSetupOpen'), false);
+    const [visualSession, setVisualSession] = useDraftState<VisualLaunchPayload | null>(k('visualSession'), null);
+    const [visualPosition, setVisualPosition] = useDraftState<VisualPlayerPosition | null>(k('visualPosition'), null);
 
     // ── Source mode: theme / file / transcript / json ─────────────────────────
     const [contentMode, setContentMode] = useDraftState<'theme' | 'file' | 'transcript' | 'json'>(k('contentMode'), 'theme');
 
     // file tab
     const [fileContent, setFileContent] = useDraftState<string>(k('fileContent'), '');
+    const [fileRawContent, setFileRawContent] = useDraftState<string>(k('fileRawContent'), '');
     const [filePreview, setFilePreview] = useDraftState<string>(k('filePreview'), '');
     const [fileName, setFileName]       = useDraftState<string>(k('fileName'), '');
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -141,10 +140,14 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
         if (!initialSourceContent || initialSourceContent.id === loadedSourceId) return;
         setLoadedSourceId(initialSourceContent.id);
         setSourceSaved(false);
+        setVisualSetupOpen(false);
+        setVisualSession(null);
+        setVisualPosition(null);
         if (initialSourceContent.kind === 'md') {
             setContentMode('file');
             setFileName(initialSourceContent.name);
             setFileContent(initialSourceContent.text);
+            setFileRawContent(initialSourceContent.text);
             setFilePreview(initialSourceContent.text.slice(0, 300) + (initialSourceContent.text.length > 300 ? '…' : ''));
         } else if (initialSourceContent.kind === 'transcript') {
             setContentMode('transcript');
@@ -237,6 +240,7 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
         reader.onload = ev => {
             const raw = ev.target?.result as string;
             const parsed = parseMdContent(raw);
+            setFileRawContent(raw);
             setFileContent(parsed);
             setFilePreview(parsed.slice(0, 300) + (parsed.length > 300 ? '...' : ''));
             setFileName(file.name.replace(/\.(md|txt)$/i, ''));
@@ -387,10 +391,12 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
     // =========================================================================
     // SETUP SCREEN
     // =========================================================================
-    if (labMode === 'visual' && visualSession && !shadow.session) {
+    if (visualSession && !shadow.session) {
         return (
             <ShadowingVisualPlayer
                 phrases={visualSession.phrases}
+                initialPosition={visualPosition}
+                onPositionChange={setVisualPosition}
                 lang={activeLang}
                 targetLangName={shadow.targetLangName}
                 availableVoices={availableVoices}
@@ -400,7 +406,68 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
                 rhythm={visualSession.rhythm}
                 repetitions={visualSession.repetitions}
                 showTranslation={visualSession.showTranslation}
-                onQuit={() => setVisualSession(null)}
+                onQuit={() => {
+                    setVisualSession(null);
+                    setVisualPosition(null);
+                }}
+                onNewContent={() => {
+                    setVisualSession(null);
+                    setVisualPosition(null);
+                    setVisualSetupOpen(false);
+                }}
+            />
+        );
+    }
+
+    if (!shadow.session && visualSetupOpen) {
+        const visualSource: VisualLabSourceInput = (() => {
+            if (contentMode === 'transcript') {
+                return { type: 'transcript', rawText: transcriptContent, label: 'Transcript' };
+            }
+            if (contentMode === 'file') {
+                return {
+                    type: 'file',
+                    rawText: fileRawContent || fileContent,
+                    label: fileName || 'Fichier .md',
+                };
+            }
+            if (contentMode === 'json') {
+                return {
+                    type: 'json',
+                    jsonData,
+                    label: jsonFileName || 'JSON',
+                    targetLang: activeLang,
+                };
+            }
+            if (selectedTheme) {
+                return { type: 'theme', rawText: selectedTheme, label: selectedTheme };
+            }
+            const trimmed = customTheme.trim();
+            const multiline = isMultilineInput(trimmed);
+            return {
+                type: multiline ? 'list' : 'theme',
+                rawText: customTheme,
+                label: multiline ? 'Liste collée' : trimmed,
+                allowModeToggle: true,
+            };
+        })();
+
+        return (
+            <ShadowingVisualSetup
+                source={visualSource}
+                activeLang={activeLang}
+                targetLangName={shadow.targetLangName}
+                level={level}
+                duration={shadow.duration}
+                config={config}
+                availableVoices={availableVoices}
+                selectedVoice={selectedVoice}
+                onSelectVoice={setSelectedVoice}
+                onBack={() => setVisualSetupOpen(false)}
+                onLaunch={(payload) => {
+                    setVisualPosition(null);
+                    setVisualSession(payload);
+                }}
             />
         );
     }
@@ -410,59 +477,6 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
 
         return (
             <div className="flex-1 overflow-y-auto p-4 space-y-5 pb-8">
-                {/* Sélecteur de mode : Classique / Visuel rapide */}
-                <div className="grid grid-cols-2 gap-1.5 bg-gray-100 dark:bg-gray-800 p-1 rounded-2xl">
-                    <button
-                        type="button"
-                        onClick={() => setLabMode('classic')}
-                        className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                            labMode === 'classic'
-                                ? 'bg-white dark:bg-gray-700 text-primary shadow-sm'
-                                : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
-                        }`}
-                    >
-                        <i className="fas fa-microphone" aria-hidden="true" />
-                        <span>Classique</span>
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setLabMode('visual')}
-                        className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                            labMode === 'visual'
-                                ? 'bg-white dark:bg-gray-700 text-primary shadow-sm'
-                                : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
-                        }`}
-                    >
-                        <i className="fas fa-bolt" aria-hidden="true" />
-                        <span>Visuel rapide</span>
-                    </button>
-                </div>
-
-                {labMode === 'visual' ? (
-                    <>
-                        <div className="text-center pt-1">
-                            <h2 className="text-xl font-black text-gray-800 dark:text-gray-100">
-                                Shadowing Visuel rapide
-                            </h2>
-                            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                                <span>Lecture mot à mot & répétition automatique en </span>
-                                <strong>{shadow.targetLangName}</strong>
-                            </p>
-                        </div>
-                        <ShadowingVisualSetup
-                            activeLang={activeLang}
-                            targetLangName={shadow.targetLangName}
-                            tutorId={tutor?.id}
-                            availableVoices={availableVoices}
-                            selectedVoice={selectedVoice}
-                            onSelectVoice={setSelectedVoice}
-                            onLaunch={(payload) => setVisualSession(payload)}
-                            onSaveSourceContent={onSaveSourceContent}
-                            initialSourceContent={initialSourceContent}
-                        />
-                    </>
-                ) : (
-                    <>
                 {/* Header + Voice */}
                 <div className="relative text-center pt-2">
                     <div className="text-5xl mb-2">🎙️</div>
@@ -509,7 +523,7 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
 
                 {/* Duration */}
                 <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 mb-3 flex items-center gap-2"><i className="fas fa-clock" /> Durée</h3>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 mb-3 flex items-center gap-2"><i className="fas fa-clock" /> Durée — mode Classique</h3>
                     <div className="flex gap-2">
                         {([10, 15, 20] as SessionDuration[]).map(d => (
                             <button key={d} onClick={() => shadow.setDuration(d)}
@@ -619,7 +633,7 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
                                 <div className="space-y-2">
                                     <div className="flex items-center justify-between">
                                         <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1"><i className="fas fa-check-circle" /> {fileName}</span>
-                                        <button onClick={() => { setFileContent(''); setFilePreview(''); setFileName(''); }} className="text-xs text-gray-400 hover:text-red-500 transition-colors"><i className="fas fa-times" /> Retirer</button>
+                                        <button onClick={() => { setFileContent(''); setFileRawContent(''); setFilePreview(''); setFileName(''); }} className="text-xs text-gray-400 hover:text-red-500 transition-colors"><i className="fas fa-times" /> Retirer</button>
                                     </div>
                                     <div className="bg-gray-50 dark:bg-gray-800/60 rounded-xl p-3 border border-gray-100 dark:border-gray-700 text-xs text-gray-500 dark:text-gray-400 italic leading-relaxed max-h-24 overflow-y-auto whitespace-pre-wrap">{filePreview}</div>
                                 </div>
@@ -706,7 +720,7 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
                         onClick={() => {
                             const now = new Date().toISOString();
                             const text = contentMode === 'file'
-                                ? fileContent
+                                ? (fileRawContent || fileContent)
                                 : contentMode === 'transcript'
                                     ? transcriptContent
                                     : jsonToContextText(jsonData, jsonKind || 'generic');
@@ -744,19 +758,49 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
                     </button>
                 )}
 
-                {/* CTA */}
-                <button onClick={handleLaunch} disabled={shadow.isGenerating || !canLaunch}
-                    className={`w-full py-4 rounded-2xl font-bold text-base shadow-lg flex items-center justify-center gap-3 transition-all ${!canLaunch ? 'bg-gray-200 dark:bg-gray-700 text-gray-400 cursor-not-allowed' : 'bg-gradient-to-r from-primary to-indigo-600 text-white hover:opacity-90 hover:scale-[1.01] active:scale-[0.99]'}`}
-                >
-                    {shadow.isGenerating
-                        ? <><i className="fas fa-spinner fa-spin" /> <span>Génération en cours...</span></>
-                        : contentMode === 'json' && jsonKind === 'shadowing-native'
-                        ? <><i className="fas fa-bolt" /> <span>Charger directement ({shadow.duration} min)</span></>
-                        : <><i className={`fas fa-${contentMode === 'file' ? 'file-alt' : contentMode === 'transcript' ? 'play-circle' : contentMode === 'json' ? 'code' : 'microphone'}`} /> <span>Lancer la session de {shadow.duration} min</span></>
-                    }
-                </button>
-                </>
-                )}
+                {/* Choix du mode après la source (D1) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                        type="button"
+                        onClick={handleLaunch}
+                        disabled={shadow.isGenerating || !canLaunch}
+                        className={`py-4 px-4 rounded-2xl font-bold text-sm shadow-lg flex items-center justify-center gap-2.5 transition-all ${
+                            !canLaunch
+                                ? 'bg-gray-200 dark:bg-gray-700 text-gray-400 cursor-not-allowed'
+                                : 'bg-gradient-to-r from-primary to-indigo-600 text-white hover:opacity-90 hover:scale-[1.01] active:scale-[0.99]'
+                        }`}
+                    >
+                        {shadow.isGenerating ? (
+                            <>
+                                <i className="fas fa-spinner fa-spin" aria-hidden="true" />
+                                <span>Génération en cours...</span>
+                            </>
+                        ) : (
+                            <>
+                                <i className={`fas fa-${contentMode === 'json' && jsonKind === 'shadowing-native' ? 'bolt' : 'microphone'}`} aria-hidden="true" />
+                                <span>Classique ({shadow.duration} min)</span>
+                            </>
+                        )}
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setVisualPosition(null);
+                            setVisualSession(null);
+                            setVisualSetupOpen(true);
+                        }}
+                        disabled={shadow.isGenerating || !canLaunch}
+                        className={`py-4 px-4 rounded-2xl font-bold text-sm border-2 flex items-center justify-center gap-2.5 transition-all ${
+                            !canLaunch
+                                ? 'border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-400 cursor-not-allowed'
+                                : 'border-primary/40 bg-primary/5 dark:bg-primary/10 text-primary hover:bg-primary/10 hover:border-primary'
+                        }`}
+                    >
+                        <i className="fas fa-bolt" aria-hidden="true" />
+                        <span>Visuel rapide</span>
+                    </button>
+                </div>
             </div>
         );
     }

@@ -426,15 +426,16 @@ export const HELP_GUIDE_FR: HelpGuideData = {
                     id: 'lab-shadowing',
                     title: 'Labo Shadowing',
                     route: '/language-lab',
-                    keywords: ['shadowing', 'prosodie', 'écoute', 'guidé', 'aveugle', 'durée', 'enregistrement'],
+                    keywords: ['shadowing', 'prosodie', 'écoute', 'guidé', 'aveugle', 'durée', 'enregistrement', 'visuel rapide', 'transcript', 'mot à mot'],
                     purpose:
-                        'Travailler la prosodie, le rythme et l’intonation en 3 phases progressives : Écoute active, Shadowing guidé (×2) et Shadowing aveugle.',
+                        'Travailler la prosodie, le rythme et l’intonation en mode Classique (3 phases progressives : Écoute active, Shadowing guidé ×2, Shadowing aveugle) ou en mode Visuel rapide (lecture mot à mot synchronisée et répétition automatique sans IA).',
                     access: 'Labo de Langues > onglet Shadowing.',
                     steps: [
-                        'Choisissez la durée (10, 15 ou 20 min), le niveau et une source : thème, fichier .md/.txt, transcript ou JSON.',
-                        'Lancez la session : la voix modèle lit la phrase puis démarre l’enregistrement automatique dans les phases Guidé et Aveugle.',
-                        'Utilisez le bouton micro à côté du compteur pour changer de voix à tout moment.',
-                        'En fin de session, réécoutez vos enregistrements et sauvegardez la session dans Mes Leçons.',
+                        'Choisissez le mode : « Classique » (par défaut) ou « Visuel rapide ».',
+                        'En mode Classique : choisissez la durée (10, 15 ou 20 min), le niveau et une source (thème, fichier .md/.txt, transcript ou JSON), puis lancez la session avec enregistrement automatique en phases Guidé et Aveugle.',
+                        'En mode Visuel rapide : importez un « Transcript », une « Liste », un fichier « .md / .txt » ou un « JSON » (jusqu’à 200 phrases, sans IA), ajustez l’aperçu (« Commencer ici », « Arrêter ici » ou case par case), réglez le rythme (« Calme », « Normal », « Rapide »), les répétitions (×1 à ×3) et la vitesse, puis cliquez sur « Démarrer ».',
+                        'Pendant la lecture automatique (« Écoutez » puis « À vous »), utilisez Espace (pause), ← / → (précédent / suivant), R (réécouter) ou Échap (quitter).',
+                        'Vous pouvez aussi cliquer sur « Sauvegarder cette source » pour la réutiliser depuis Mes Leçons.',
                     ],
                     troubleshooting: [
                         {

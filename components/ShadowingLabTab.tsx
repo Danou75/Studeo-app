@@ -4,6 +4,8 @@ import { useShadowingMode, ShadowingPhase, SessionDuration } from './language-la
 import { useSequentialAudioPlayer, PlaylistItem, SequentialAudioPlayer } from './language-lab/hooks/useSequentialAudioPlayer';
 import { RecordingsPlayAllButton } from './language-lab/RecordingsPlayAllButton';
 import { parseMdContent, detectJsonKind, jsonToContextText, buildJsonPreview, JsonKind } from './language-lab/sourceImportUtils';
+import { ShadowingVisualSetup, VisualLaunchPayload } from './language-lab/ShadowingVisualSetup';
+import { ShadowingVisualPlayer } from './language-lab/ShadowingVisualPlayer';
 import { useToast } from '../contexts/ToastContext';
 import { useTTS } from '../hooks/useTTS';
 import { AnchoredPopover } from './ui/AnchoredPopover';
@@ -102,6 +104,14 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
     const [level, setLevel] = useDraftState<'débutant' | 'intermédiaire' | 'avancé'>(k('level'), 'intermédiaire');
     const [filterLevel, setFilterLevel] = useDraftState<string>(k('filterLevel'), 'all');
     const [sessionSaved, setSessionSaved] = useDraftState<boolean>(k('sessionSaved'), false);
+
+    // ── Mode Shadowing : Classique (défaut) ou Visuel rapide ─────────────────
+    const [labMode, setLabMode] = useDraftState<'classic' | 'visual'>(k('labMode'), 'classic');
+    const [visualSession, setVisualSession] = useState<VisualLaunchPayload | null>(null);
+
+    useEffect(() => {
+        setVisualSession(null);
+    }, [activeLang]);
 
     // ── Source mode: theme / file / transcript / json ─────────────────────────
     const [contentMode, setContentMode] = useDraftState<'theme' | 'file' | 'transcript' | 'json'>(k('contentMode'), 'theme');
@@ -377,11 +387,82 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
     // =========================================================================
     // SETUP SCREEN
     // =========================================================================
+    if (labMode === 'visual' && visualSession && !shadow.session) {
+        return (
+            <ShadowingVisualPlayer
+                phrases={visualSession.phrases}
+                lang={activeLang}
+                targetLangName={shadow.targetLangName}
+                availableVoices={availableVoices}
+                selectedVoice={selectedVoice}
+                onSelectVoice={setSelectedVoice}
+                rate={visualSession.rate}
+                rhythm={visualSession.rhythm}
+                repetitions={visualSession.repetitions}
+                showTranslation={visualSession.showTranslation}
+                onQuit={() => setVisualSession(null)}
+            />
+        );
+    }
+
     if (!shadow.session) {
         const filtered = filterLevel === 'all' ? SHADOWING_THEMES : SHADOWING_THEMES.filter(t => t.level === filterLevel);
 
         return (
             <div className="flex-1 overflow-y-auto p-4 space-y-5 pb-8">
+                {/* Sélecteur de mode : Classique / Visuel rapide */}
+                <div className="grid grid-cols-2 gap-1.5 bg-gray-100 dark:bg-gray-800 p-1 rounded-2xl">
+                    <button
+                        type="button"
+                        onClick={() => setLabMode('classic')}
+                        className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                            labMode === 'classic'
+                                ? 'bg-white dark:bg-gray-700 text-primary shadow-sm'
+                                : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+                        }`}
+                    >
+                        <i className="fas fa-microphone" aria-hidden="true" />
+                        <span>Classique</span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setLabMode('visual')}
+                        className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                            labMode === 'visual'
+                                ? 'bg-white dark:bg-gray-700 text-primary shadow-sm'
+                                : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+                        }`}
+                    >
+                        <i className="fas fa-bolt" aria-hidden="true" />
+                        <span>Visuel rapide</span>
+                    </button>
+                </div>
+
+                {labMode === 'visual' ? (
+                    <>
+                        <div className="text-center pt-1">
+                            <h2 className="text-xl font-black text-gray-800 dark:text-gray-100">
+                                Shadowing Visuel rapide
+                            </h2>
+                            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+                                <span>Lecture mot à mot & répétition automatique en </span>
+                                <strong>{shadow.targetLangName}</strong>
+                            </p>
+                        </div>
+                        <ShadowingVisualSetup
+                            activeLang={activeLang}
+                            targetLangName={shadow.targetLangName}
+                            tutorId={tutor?.id}
+                            availableVoices={availableVoices}
+                            selectedVoice={selectedVoice}
+                            onSelectVoice={setSelectedVoice}
+                            onLaunch={(payload) => setVisualSession(payload)}
+                            onSaveSourceContent={onSaveSourceContent}
+                            initialSourceContent={initialSourceContent}
+                        />
+                    </>
+                ) : (
+                    <>
                 {/* Header + Voice */}
                 <div className="relative text-center pt-2">
                     <div className="text-5xl mb-2">🎙️</div>
@@ -674,6 +755,8 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
                         : <><i className={`fas fa-${contentMode === 'file' ? 'file-alt' : contentMode === 'transcript' ? 'play-circle' : contentMode === 'json' ? 'code' : 'microphone'}`} /> <span>Lancer la session de {shadow.duration} min</span></>
                     }
                 </button>
+                </>
+                )}
             </div>
         );
     }

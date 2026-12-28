@@ -1,11 +1,11 @@
 {
-  "version": "3.3.5",
-  "notes": "Panneau des voix complet, conservation des saisies du Laboratoire, refonte du centre d'aide et du guide utilisateur",
-  "pub_date": "2026-12-24T20:50:48Z",
+  "version": "3.4.1",
+  "notes": "Shadowing : source unique pour Classique et Visuel rapide, édition directe des phrases en Visuel rapide",
+  "pub_date": "2026-12-28T19:13:11Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRDFIVHpzbUFlVWZoNmpETS9pM1BkK0tTazVWUnhCS3BBNy8weVBkb0R2eEFpQmhZMmpNU3pqeXQyeUpPL2IwTmlWUXd5NkxSaGJRcTFwdlF5bE5raWtYeWl1UkhTYXdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTQ1NDQwCWZpbGU6U3R1ZGVvQXBwLmFwcC50YXIuZ3oKcmtETDA5dlNQeUNpU3NGVHg3cFRwcWFmVXBTWG42dWZtRXlCT3krVlRsK0V5ODdCWkF5TWk4MzFqMDFEbUtTZFZwOTU4VXAyVWR2Qit6YkViNm9iRHc9PQo=",
-      "url": "https://github.com/Danou75/Studeo-app/releases/download/v3.3.5/StudeoApp.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRDFIVHpzbUFlVWFJTlVDKzF3ZnM5d0lBcjZJQ2RBSTZnZktHR2dNazJRZHBEcEdwSS9CNVNGbmsvVGRndzZwdUJTb1hlZWZaN1ZlcGRsNHZVSFptWTlRMWxLbzNkVXc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDg1MTc3CWZpbGU6U3R1ZGVvQXBwLmFwcC50YXIuZ3oKdTR3L0dpZ0ZYekpudFBKTHE0Snc0L3ZIc0NqUC9NazVnL2hJMnN3OWI3akNpcytzT3RPR1BJR0xXV1p4ZXJEM255blJTcnQzaU5VRmwvMkNQcWx4RFE9PQo=",
+      "url": "https://github.com/Danou75/Studeo-app/releases/download/v3.4.1/StudeoApp.app.tar.gz"
     }
   }
 }

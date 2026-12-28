@@ -426,15 +426,16 @@ export const HELP_GUIDE_EN: HelpGuideData = {
                     id: 'lab-shadowing',
                     title: 'Shadowing Lab',
                     route: '/language-lab',
-                    keywords: ['shadowing', 'prosody', 'listen', 'guided', 'blind', 'duration', 'recording'],
+                    keywords: ['shadowing', 'prosody', 'listen', 'guided', 'blind', 'duration', 'recording', 'visuel rapide', 'visual', 'transcript', 'word by word'],
                     purpose:
-                        'Train prosody, rhythm, and intonation across 3 progressive phases: Active Listen, Guided Shadowing (×2), and Blind Shadowing.',
+                        'Train prosody, rhythm, and intonation in Classic mode (3 progressive phases: Active Listen, Guided Shadowing ×2, Blind Shadowing) or in Visuel rapide mode (word-by-word synchronized display and automatic repetition without AI).',
                     access: 'Language Lab > Shadowing tab.',
                     steps: [
-                        'Select duration (10, 15, or 20 min), level, and a source: theme, .md/.txt file, transcript, or JSON.',
-                        'Start the session: the model voice plays each phrase, then recording starts automatically in Guided and Blind phases.',
-                        'Use the mic button beside the counter to switch voices anytime.',
-                        'When finished, replay your recordings and save the session to My Lessons.',
+                        'Choose the mode: "Classique" (default) or "Visuel rapide".',
+                        'In Classique mode: select duration (10, 15, or 20 min), level, and a source (theme, .md/.txt file, transcript, or JSON), then start the session with automatic recording in Guided and Blind phases.',
+                        'In Visuel rapide mode: import a "Transcript", "Liste", ".md / .txt" file, or "JSON" (up to 200 phrases, without AI), trim the preview ("Commencer ici", "Arrêter ici", or checkboxes), set rhythm ("Calme", "Normal", "Rapide"), repetitions (×1 to ×3), and voice speed, then click "Démarrer".',
+                        'During automatic playback ("Écoutez" then "À vous"), use Space (pause), ← / → (previous / next), R (replay), or Esc (quit).',
+                        'You can also click "Sauvegarder cette source" to reuse it later from My Lessons.',
                     ],
                     troubleshooting: [
                         {

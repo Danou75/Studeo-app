@@ -1,213 +1,245 @@
-# SPEC — Studeo : panneau des voix, refonte de l'aide, conservation des saisies
+# SPEC — Studeo : Shadowing, mode « Visuel rapide »
 
-**Statut : TERMINÉE le 24/12/2026 — déployée en v3.3.5**
-**Version de départ : 3.3.4 — Version cible : 3.3.5**
-**Date : 24/12/2026**
-Spec précédente conservée : `SPEC Modif4.md`.
+**Statut : VALIDÉE — aucun code écrit**
+**Version de départ : 3.3.5 — Version cible proposée : 3.4.0**
+**Date : 28/12/2026**
+Spec précédente conservée : `SPEC Modif5.md`.
 
 ---
 
 ## 1. Analyse du besoin
 
-| # | Besoin | État actuel | Cause identifiée |
-|---|---|---|---|
-| B1 | La liste des voix (header du Laboratoire de langues) doit s'afficher entièrement | La liste est coupée et semble passer sous la fenêtre principale | `components/LanguageLabScreen.tsx` : le conteneur du header porte `overflow-hidden` (nécessaire à l'animation de repli). Le panneau, en `position: absolute`, est rogné à la hauteur du header. Augmenter le `z-index` ne résout rien. |
-| B2 | Réécrire entièrement le guide utilisateur et le centre d'aide, structurés par modules | Contenu obsolète, organisé par fonctions anciennes | Deux sources séparées qui divergent : clés `helpCenter.*` (`locales/fr.ts`, `en.ts`) et `constants/userGuideContent.ts` / `userGuideContentEn.ts`, affichées par `components/HelpModal.tsx` |
-| B3 | Ne plus perdre les saisies en passant par les Paramètres (Vocabulaire, Coach, Shadowing, Étude) | Tout ou presque est effacé au retour, et le labo revient sur « Chat » | Le changement de route démonte `LanguageLabScreen` (`router.tsx`, `PageWrapper` indexé sur le chemin). Les champs sont en `useState` local. |
+### 1.1 Demande
 
-### Détail de B3 : ce qui est perdu aujourd'hui
+Ajouter au Shadowing une **alternative** plus visuelle et automatique : à partir d'un transcript ou d'une liste de mots / expressions, les mots apparaissent au moment où ils sont dits, puis l'utilisateur répète la phrase affichée dans un temps limité. Le mode actuel ne doit pas être remplacé.
 
-| Zone | Fichier | États perdus |
+Référence : https://youtu.be/CKEFesjR-4U (« Speak Italian AT THE RESTAURANT », 19 min 46) et son transcript.
+
+### 1.2 Exigences
+
+| ID | Exigence |
+|---|---|
+| E1 | Nouveau mode « Visuel rapide », à côté du mode actuel (appelé ici « Classique ») |
+| E2 | Sources : transcript, liste de mots ou d'expressions |
+| E3 | Affichage des mots synchronisé avec la voix |
+| E4 | L'utilisateur répète la phrase qu'il a sous les yeux |
+| E5 | Déroulement entièrement automatique |
+| E6 | Temps de réponse limité |
+| E7 | Le mode Classique reste inchangé |
+
+### 1.3 L'existant
+
+| Élément | Aujourd'hui | Conséquence |
 |---|---|---|
-| Laboratoire (commun) | `LanguageLabScreen.tsx` | onglet actif, langue active, message en cours de frappe, messages affichés |
-| Étude | `language-lab/hooks/useStudyMode.ts` | fichier audio, script saisi, vitesse de lecture, enregistrement de l'élève |
-| Coach de prononciation | `usePronunciationSource.ts`, `usePronunciationCoach`, `PronunciationCoachView` | onglet de source, fichier, transcript, JSON, thème, sujet de dialogue, exercice généré, position, résultats |
-| Shadowing | `ShadowingLabTab.tsx`, `useShadowingMode.ts` | thème, thème libre, niveau, durée, fichier, transcript, JSON, session générée, position, phase, temps écoulé |
-| Vocabulaire | `VocabularyLabTab.tsx` | thème non encore généré, difficulté, section ouverte, question en cours, réponses aux exercices |
+| Déroulement | 3 phases (écoute, guidé, aveugle), bouton « Suivant » à chaque phrase (`ShadowingLabTab.tsx`) | Le nouveau mode a son propre enchaînement, sans phases ni clic |
+| Texte | Phrase entière affichée d'un coup | Il faut un affichage mot à mot |
+| Transcript | Envoyé à l'IA, limité à 5 000 caractères, phrases réécrites | Le nouveau mode lit le texte **tel quel**, sans IA |
+| Voix | `speechSynthesis`, vitesse 0,85 | Réutilisable ; la synchronisation mot à mot n'existe pas |
+| Brouillons | `useLabDraftStore` (mémoire) | À réutiliser |
 
-Le Vocabulaire possède déjà un cache partiel en mémoire (`vocabLabCache` dans `stores/useUIStore.ts`). Il a un défaut : un thème libre vidé n'est pas enregistré, l'ancienne valeur réapparaît.
+### 1.4 Mesures sur le transcript exemple
+
+- 224 phrases brutes, dont 100 paires identiques consécutives (chaque phrase d'exercice figure deux fois).
+- 124 phrases après dédoublonnage : 14 d'introduction, **102 d'exercice**, 8 de conclusion.
+
+Ce que l'import doit donc gérer :
+1. Les horodatages au format `\[00:32]` (avec barre oblique), que `cleanTranscript` ne reconnaît pas.
+2. L'en-tête (titre, chaîne, URL) situé avant `## Transcript`.
+3. Les doublons qui diffèrent seulement par l'apostrophe (`’` ou `'`), parfois à cheval sur deux horodatages.
+4. L'introduction et la conclusion, qui ne sont pas à répéter.
+5. Le plafond actuel de 75 phrases (`MAX_SOURCE_PHRASES`), trop bas ici.
+
+### 1.5 « Vidéo ou équivalent »
+
+**Recommandation : un lecteur animé dans l'application, pas un fichier vidéo.**
+
+| | Lecteur intégré (retenu) | Vidéo générée |
+|---|---|---|
+| Coût | Nul (voix du système) | Service de rendu ou d'IA payant |
+| Attente | Immédiat | Génération à chaque contenu |
+| Réglages (voix, vitesse, temps) | Modifiables en cours de route | Figés |
+| Web, Mac, iPhone | Un seul composant | Stockage et formats à gérer |
 
 ---
 
 ## 2. Périmètre
 
 **Inclus**
-- B1 : panneau des voix du header du Laboratoire, avec vérification du panneau des voix du Shadowing.
-- B2 : nouveau contenu FR et EN, nouveau modèle de données, nouvelle interface du centre d'aide et du guide, `GUIDE_UTILISATEUR.md`, accès à l'aide sur mobile.
-- B3 : les quatre labos demandés, plus l'onglet actif, la langue et le brouillon du chat.
+- Sélecteur « Classique / Visuel rapide » sur l'écran de configuration du Shadowing.
+- Sources : transcript collé, liste collée, fichier `.md` / `.txt`, JSON.
+- Aperçu des phrases avant lancement, avec retrait des lignes inutiles.
+- Lecteur automatique : apparition des mots, compte à rebours, enchaînement.
+- Aide FR et EN, `GUIDE_UTILISATEUR.md`.
 
-**Exclu**
-- Conservation après fermeture de l'application ou rechargement complet de la page.
-- Conservation dans les écrans hors Laboratoire (Générateur IA, Conjugueur, Quiz…).
-- Refonte de `BYOK_GUIDE.md` et `PWAHelpModal.tsx` (liens et cohérence vérifiés seulement).
-- Aide contextuelle « ? » dans chaque écran.
-- Toute modification de Supabase, du schéma ou de la synchronisation.
+**Exclu (version 1)**
+- Export d'une vidéo.
+- Import direct depuis une URL YouTube.
+- Micro, enregistrement et notation de la prononciation.
+- Traduction automatique.
+- Source « Thème » (génération IA à partir d'un sujet) : elle reste dans le mode Classique.
+- Toute modification de Supabase.
 
 ---
 
-## 3. Décisions de conception
+## 3. Décisions proposées
 
 | ID | Décision | Raison |
 |---|---|---|
-| D1 | Panneau des voix rendu dans `document.body` (portail React), en `position: fixed`, placé d'après le bouton | Indépendant de tout `overflow` parent ; l'animation de repli reste intacte |
-| D2 | Composant réutilisable `AnchoredPopover` (placement, limites d'écran, hauteur maximale, Échap, clic extérieur) | Évite de reproduire le défaut ailleurs |
-| D3 | **Une seule source de contenu d'aide** : données structurées et typées, une par langue | Le centre d'aide et le guide ne peuvent plus diverger |
-| D4 | Plan calqué sur les sections de l'accueil, plus « Paramètres » et « Premiers pas » | L'utilisateur retrouve les mêmes noms que dans l'application |
-| D5 | Chaque sous-module suit la même fiche : À quoi ça sert · Y accéder · Pas à pas · Options · Raccourcis · Problèmes fréquents · Différences Mac / Web / iPhone | Lecture prévisible et contrôle de complétude possible |
-| D6 | Rendu direct des données en composants React, sans analyseur Markdown maison ni `dangerouslySetInnerHTML` | L'analyseur actuel ne gère ni tableaux ni listes imbriquées |
-| D7 | Contenu rédigé **après audit écran par écran**, jamais de mémoire | L'aide actuelle est fausse sur plusieurs points (ex. emplacement des Paramètres) |
-| D8 | Brouillons dans un magasin zustand **en mémoire** (`useLabDraftStore`), sans écriture sur disque | Répond au besoin (navigation), accepte les fichiers audio, aucune donnée résiduelle |
-| D9 | Accès par un hook `useDraftState(clé, valeurInitiale)` qui s'utilise comme `useState` | Changement minimal dans les composants existants |
-| D10 | Brouillons rangés par langue d'apprentissage | Un texte anglais ne doit pas réapparaître en italien |
-| D11 | Priorité à la restauration : contenu ouvert explicitement depuis la bibliothèque > brouillon > valeur par défaut | Ouvrir une leçon doit toujours l'afficher |
-| D12 | Exercice en cours conservé (contenu, position, résultats, phase) ; micro, lecture, chronomètre et mode automatique **arrêtés ou en pause** | Aucun enregistrement ne doit redémarrer seul au retour |
-| D13 | Une génération IA lancée avant de partir dépose son résultat dans le brouillon | Pas de résultat perdu ni de second appel payant |
-| D14 | Les brouillons sont effacés à la déconnexion, au changement de compte et à la restauration d'une sauvegarde | Confidentialité et cohérence |
+| D1 | Mode séparé : ses propres composants et hooks. `useShadowingMode` n'est pas modifié | Garantit E7 |
+| D2 | Transcript et liste utilisés tels quels, sans IA | Fidélité, gratuité, départ immédiat |
+| D3 | Cycle par phrase : **écoute** (les mots apparaissent) → **à vous** (phrase entière, compte à rebours) | Reproduit la vidéo |
+| D4 | 2 répétitions du cycle par défaut (réglable 1, 2, 3) | La vidéo exemple semble présenter chaque phrase deux fois |
+| D5 | Temps de réponse = durée de la phrase lue × facteur + marge, minimum 1,5 s. Rythmes : Calme (×1,8), Normal (×1,3), Rapide (×1,0) ; marge 0,5 s | Le temps suit la longueur de la phrase |
+| D6 | Synchronisation par les événements de mot de la voix (`onboundary`), avec repli sur une estimation | Ces événements manquent sur certaines voix |
+| D7 | Toute la phrase est mise en page dès le départ, les mots non dits sont invisibles | Le texte ne saute pas |
+| D8 | Aucun micro en version 1 | Pas d'écho ni d'attente de permission ; l'enchaînement reste fluide |
+| D9 | Plafond de 200 phrases pour ce mode seulement | Couvre l'exemple (124) ; le Coach garde 75 |
+| D10 | La durée de séance découle du nombre de phrases ; une estimation est affichée avant le départ | On ne coupe pas un transcript à 10, 15 ou 20 min |
+| D11 | Commandes disponibles mais jamais obligatoires : pause, précédent, suivant, réécouter, quitter | Automatique, sans perdre le contrôle |
 
-D12 et D14 remplacent partiellement la règle de Modif4 sur le thème des défis : il n'est toujours pas mémorisé d'un lancement à l'autre, mais il l'est pendant la navigation.
+Estimation pour l'exemple : environ 11 s par phrase (2 cycles), soit à peu près 19 min pour les 102 phrases d'exercice, proche de la durée de la vidéo.
 
 ---
 
 ## 4. Architecture
 
-### 4.1 Panneau des voix
+### 4.1 Vue d'ensemble
 
 ```
-Header du Laboratoire (overflow-hidden, inchangé)
-└── Bouton « Voix du professeur » ──(référence)──┐
-                                                 ▼
-document.body ── portail ── AnchoredPopover (fixed, z élevé)
-                             ├── fond cliquable (ferme)
-                             └── liste des voix (défilement interne)
+ShadowingLabTab (configuration)
+├── Sélecteur de mode
+├── Classique ──────► flux actuel inchangé (useShadowingMode)
+└── Visuel rapide
+      Source ──► visualShadowingUtils ──► Aperçu des phrases ──► ShadowingVisualPlayer
+                 (nettoyage, découpage,    (cocher / décocher)     ├── useVisualShadowing (enchaînement)
+                  dédoublonnage)                                   └── useWordSync (voix et mots)
 ```
 
-Contrat d'`AnchoredPopover` : reçoit la référence du bouton, l'état ouvert, la fermeture et l'alignement. Il recalcule sa position au redimensionnement et au défilement, garde une marge de 8 px avec les bords, limite sa hauteur à l'espace disponible et se ferme si le header se replie ou si l'onglet change.
+### 4.2 Préparation du texte (fonctions pures)
 
-### 4.2 Aide
+| Source | Traitement |
+|---|---|
+| Transcript | Garder ce qui suit `## Transcript` s'il existe ; retirer horodatages (`00:32`, `[00:32]`, `\[00:32]`, `1:02:03`) ; recoller les lignes ; découper en phrases ; fusionner les doublons consécutifs (apostrophes et casse normalisées) |
+| Liste collée ou `.md` / `.txt` | Une ligne = un élément ; retirer puces et numéros ; reconnaître `mot — traduction`, `mot : traduction`, tableau à deux colonnes |
+| JSON natif Shadowing | `phrases[].text` et `translation` |
+| JSON vocabulaire ou flashcards | Terme dans la langue cible ; traduction affichée si présente |
 
-```
-constants/help/types.ts
-constants/help/fr.ts ─┐
-constants/help/en.ts ─┼─► constants/help/index.ts (choix selon la langue d'interface)
-                      │
-                      ▼
-            components/HelpModal.tsx
-            ├── Centre d'aide : recherche · 7 cartes · fiche d'un sous-module
-            └── Guide complet : sommaire à deux niveaux · lecture continue
-                      │
-                      └── scripts/generate-user-guide ──► GUIDE_UTILISATEUR.md
-```
+Modèle d'un élément (description) : identifiant, texte, traduction facultative, retenu (oui / non).
 
-Modèle de contenu (description, pas de code) :
-- **Module** : identifiant stable, titre, icône, couleur, résumé, liste de sous-modules.
-- **Sous-module** : identifiant stable, titre, route éventuelle, rubriques de la fiche D5 (les vides sont masquées), mots-clés de recherche.
-- **Règle** : FR et EN ont exactement les mêmes identifiants (vérifié par un test).
+Les fonctions existantes (`parseMdContent`, `cleanTranscript`, `splitIntoSentences`) gardent leur comportement actuel.
 
-Les termes affichés dans l'aide (boutons, onglets) reprennent exactement les libellés de `locales/*`.
-
-### 4.3 Plan de l'aide
-
-| Module | Sous-modules et points à décrire | Sources à auditer |
-|---|---|---|
-| 0. Premiers pas | Installation (Mac, Web, iPhone), compte, première clé IA, tour de l'accueil, série de jours, langue FR/EN, thème, clair/sombre | `HomeScreen`, `PWAHelpModal`, `BYOK_GUIDE.md` |
-| 1. Paramètres | Général & appareil (nom, actualisation forcée, version, mise à jour) · Configuration IA (Gemini, OpenAI, Anthropic, Mistral, OpenRouter, Local : clé, modèle, liste, URL locale) · Synchronisation cloud (envoyer, récupérer, ce qui est synchronisé) · Sauvegarde & restauration (avertissement de remplacement) | `SettingsScreen`, service de synchronisation |
-| 2. IA & Tuteurs | Salle des profs (choix, personnalisation) · Chat · Générateur IA (du sujet à la liste ou à la leçon) | routes Tutors, Chat, AIGenerator |
-| 3. Labs d'Apprentissage | Laboratoire de langues : langue, professeur, voix, Discussion, Conversation, Scénarios, Étude, Coach de prononciation (défis, dialogue A/B, import, mode auto, clavier, bilan), Vocabulaire, Shadowing (sources, durées, 3 phases) · Labo Vidéo | `LanguageLabScreen` et vues, `ShadowingLabTab`, `VocabularyLabTab`, `VideoLabScreen` |
-| 4. Bibliothèque et révisions | Mes Leçons & Programmes (dont fichiers réutilisables) · Bibliothèque (listes, cartes, import/export) · Révision SRS (notation, échéances) · Révision globale | `CurriculumScreen`, `LibraryScreen`, écrans SRS et Review |
-| 5. Entraînements | Quiz (réglages, modes, résultats) · Exercices · Conjugueur & Traducteur (cartes, export) · Défis dessin, musique, échecs, code **s'ils sont accessibles** | `SetupScreen`, `QuizScreen`, `ConjugatorScreen`, écrans Challenge |
-| 6. Carte du savoir & Statistiques | Lecture de la carte, interactions · Indicateurs, progression, origine des données | `KnowledgeMapScreen`, `DashboardScreen`, `ProgressScreen` |
-
-Une fonction inaccessible ou cassée découverte pendant l'audit est signalée et non décrite.
-
-### 4.4 Conservation des saisies
+### 4.3 Enchaînement
 
 ```
-LanguageLabScreen ── Paramètres ── retour
-   │ (démonté)                        │ (remonté)
-   ▼                                  ▼
-            useLabDraftStore (mémoire, survit à la navigation)
-            ├── lab      : onglet, langue, brouillon de chat, messages
-            ├── etude    : [langue] audio, script, vitesse, enregistrement
-            ├── coach    : [langue] sources, réglages, exercice, résultats
-            ├── shadowing: [langue] sources, réglages, session, position
-            └── vocab    : [langue] thème, difficulté, fiche, réponses, question
+prêt ─(Démarrer)─► écoute ─► à vous ─► répétition suivante ? ─► écoute
+                                              │ non
+                                              ▼
+                                    phrase suivante ? ─► écoute
+                                              │ non
+                                              ▼
+                                           terminé
+pause : possible depuis « écoute » et « à vous » ; la reprise relance le cycle en cours
 ```
 
-Règles :
-- On conserve les fichiers et enregistrements sous forme d'objets binaires ; l'adresse temporaire de lecture est recréée au retour puis libérée au démontage.
-- `vocabLabCache` est intégré au nouveau magasin, pour n'avoir qu'un mécanisme.
-- Chaque zone dispose d'une réinitialisation. Les boutons « Effacer » et « Quitter » existants vident le brouillon correspondant.
-- Une génération porte un numéro : si la zone a été réinitialisée entre-temps, son résultat est ignoré.
-- Les réglages déjà persistés (préférences de défis et de dialogue, mode auto) ne sont pas déplacés.
+- Décompte 3-2-1 au démarrage. Le bouton « Démarrer » sert aussi à autoriser la voix sur iPhone.
+- Chaque cycle porte un numéro : après pause, saut ou sortie, les anciens rappels de la voix et les anciens minuteurs sont ignorés.
 
-### 4.5 Fichiers
+### 4.4 Synchronisation des mots
+
+1. La voix émet des événements de mot : chaque mot apparaît à son signal.
+2. Aucun événement après un court délai : apparition estimée d'après la longueur des mots et la vitesse.
+3. L'estimation est corrigée avec la durée réelle des phrases déjà lues avec la même voix.
+4. À la fin de la lecture, tous les mots sont affichés.
+
+Les voix locales sont placées en tête et signalées comme « meilleure synchronisation » après vérification sur chaque plateforme.
+
+### 4.5 Écran du lecteur
+
+```
+┌───────────────────────────────────────┐
+│ ✕        Visuel rapide        12/102  │
+│ ▓▓▓▓▓░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  │
+│                                       │
+│             🔊  ÉCOUTEZ               │
+│                                       │
+│       Avete  un  tavolo  libero?      │  ← grand texte, mot en cours coloré
+│        (traduction, si présente)      │
+│                                       │
+│          🎙️  À VOUS  ◔ 3 s            │  ← anneau qui se vide
+│                 ● ○                   │  ← répétition 1 sur 2
+│                                       │
+│     ⏮      ⏯      🔁      ⏭           │
+└───────────────────────────────────────┘
+```
+
+- Couleur d'ambiance différente pour « Écoutez » et « À vous », toujours accompagnée d'un libellé et d'une icône.
+- Clavier : Espace (pause), flèches (précédent / suivant), R (réécouter), Échap (quitter). Les touches sont actives seulement dans le lecteur.
+- Animations réduites si le système le demande.
+- Écran maintenu allumé quand la plateforme le permet.
+
+### 4.6 Réglages
+
+Rythme (D5), répétitions (D4), vitesse de la voix, voix (`AnchoredPopover` existant), affichage de la traduction. Les préférences sont enregistrées sur l'appareil. Le contenu et la position restent dans `useLabDraftStore`, zone `shadowing`, avec des clés préfixées `visual`.
+
+### 4.7 Fichiers
 
 | Action | Fichier |
 |---|---|
-| Créer | `components/ui/AnchoredPopover.tsx` |
-| Créer | `constants/help/types.ts`, `fr.ts`, `en.ts`, `index.ts` |
-| Créer | `stores/useLabDraftStore.ts`, `hooks/useDraftState.ts` |
-| Créer | `scripts/generate-user-guide` (extension selon l'outillage présent) |
+| Créer | `components/language-lab/ShadowingVisualSetup.tsx` |
+| Créer | `components/language-lab/ShadowingVisualPlayer.tsx` |
+| Créer | `components/language-lab/hooks/useVisualShadowing.ts` |
+| Créer | `components/language-lab/hooks/useWordSync.ts` |
+| Créer | `components/language-lab/visualShadowingUtils.ts` |
 | Créer | tests vitest associés |
-| Modifier | `LanguageLabScreen.tsx`, `ShadowingLabTab.tsx`, `VocabularyLabTab.tsx`, `PronunciationCoachView` |
-| Modifier | `useStudyMode.ts`, `useShadowingMode.ts`, `useShadowingRecorder.ts`, `usePronunciationSource.ts`, `usePronunciationCoach` |
-| Modifier | `HelpModal.tsx`, `HomeScreen.tsx` (bouton d'aide mobile), `useUIStore.ts`, `locales/fr.ts`, `locales/en.ts` |
-| Remplacer | `GUIDE_UTILISATEUR.md` |
-| Supprimer après bascule | `constants/userGuideContent.ts`, `userGuideContentEn.ts`, anciennes clés `helpCenter.*` inutilisées |
+| Modifier | `components/ShadowingLabTab.tsx` : sélecteur de mode et aiguillage seulement |
+| Modifier | `constants/help/fr.ts`, `constants/help/en.ts`, `GUIDE_UTILISATEUR.md` |
 
 ---
 
 ## 5. Comportements attendus
 
-### Panneau des voix
-- Liste entière visible sur grand écran, petite fenêtre Tauri et iPhone.
-- Voix sélectionnée visible à l'ouverture ; la sélection ferme le panneau.
-
-### Aide
-- Ouverture sur la liste des modules ; retour toujours disponible ; Échap ferme.
-- Recherche insensible à la casse et aux accents, avec message si aucun résultat.
-- Sur petit écran : affichage plein écran, sommaire repliable.
-
-### Saisies
-1. Je remplis un champ, je vais dans les Paramètres, je change de fournisseur, je reviens : même onglet, même langue, même contenu.
-2. Le nouveau fournisseur est utilisé à la génération suivante ; le contenu déjà généré reste.
-3. Au retour d'un exercice : position conservée, chronomètre en pause, micro coupé.
+### Parcours
+1. Shadowing → « Visuel rapide ».
+2. Je colle le transcript → l'application annonce le nombre de phrases et la durée estimée.
+3. Je retire l'introduction et la conclusion (« Commencer ici » / « Arrêter ici », ou case par case).
+4. « Démarrer » → tout s'enchaîne sans autre clic.
+5. À la fin : nombre de phrases, temps passé, « Recommencer », « Nouveau contenu ».
 
 ### Cas limites
+
 | ID | Cas | Comportement |
 |---|---|---|
-| R1 | Départ pendant un enregistrement | Arrêt propre du micro ; la prise incomplète est abandonnée |
-| R2 | Départ pendant une lecture vocale | Lecture arrêtée |
-| R3 | Départ pendant une génération | Résultat présent au retour, ou erreur explicite si échec |
-| R4 | Changement de langue d'apprentissage | Chaque langue garde son brouillon |
-| R5 | Ouverture d'une leçon depuis la bibliothèque | Elle remplace le brouillon de la zone concernée |
-| R6 | Champ vidé volontairement | Reste vide au retour |
-| R7 | Changement de professeur | Comportement actuel des messages conservé |
-| R8 | Rechargement ou fermeture | Brouillons perdus (attendu) |
-| R9 | PWA iPhone mise en arrière-plan puis rechargée par iOS | Brouillons perdus ; limite documentée dans l'aide |
+| R1 | Aucune phrase exploitable | Démarrage désactivé, message explicite |
+| R2 | Plus de 200 phrases | Les 200 premières sont retenues, l'excédent est annoncé |
+| R3 | Transcript sans ponctuation | Découpage par lignes, puis en groupes d'environ 12 mots |
+| R4 | Aucune voix pour la langue | Message et lien vers le choix de voix ; pas de lecture dans une autre langue |
+| R5 | Voix sans événements de mot | Estimation (4.4) |
+| R6 | La voix ne signale jamais la fin | Délai de sécurité, puis poursuite |
+| R7 | Application en arrière-plan ou écran verrouillé | Pause automatique |
+| R8 | Passage par les Paramètres | Retour au même endroit, en pause |
+| R9 | Changement de langue d'apprentissage | Séance arrêtée ; chaque langue garde son brouillon |
+| R10 | Langue du texte différente de la langue active | Signalée dans l'aperçu : vérifier la langue avant de démarrer |
 
 ---
 
 ## 6. Plan de test
 
 **Automatisé (vitest)**
-- `AnchoredPopover` : rendu hors du parent, Échap, clic extérieur, placement borné.
-- Magasin de brouillons : séparation par langue, réinitialisation, effacement à la déconnexion, résultat tardif ignoré.
-- Pour chacun des quatre labos : saisir, démonter, remonter, vérifier les valeurs.
-- Aide : mêmes identifiants FR/EN, aucune rubrique obligatoire vide, recherche, `GUIDE_UTILISATEUR.md` à jour.
+- Préparation du texte, avec un extrait du transcript exemple : en-tête, horodatages, doublons, plafond.
+- Enchaînement avec minuteurs simulés : cycles, rythmes, pause, saut, sortie, rappels tardifs ignorés.
+- Synchronisation : avec événements, sans événements, sans signal de fin.
+- Non-régression : le mode Classique se lance et se déroule comme avant.
 
 **Manuel**
 
 | Scénario | Web | Tauri macOS | PWA iPhone |
 |---|---|---|---|
-| Liste des voix entièrement visible | [ ] | [ ] | [ ] |
-| Voix du Shadowing (configuration et session) | [ ] | [ ] | [ ] |
-| Aller-retour Paramètres : Étude avec fichier audio | [ ] | [ ] | [ ] |
-| Aller-retour Paramètres : Coach avec fichier et exercice | [ ] | [ ] | [ ] |
-| Aller-retour Paramètres : Shadowing en session | [ ] | [ ] | [ ] |
-| Aller-retour Paramètres : Vocabulaire avec réponses | [ ] | [ ] | [ ] |
-| Parcours complet de l'aide FR puis EN | [ ] | [ ] | [ ] |
-| Suivre trois procédures de l'aide à la lettre | [ ] | [ ] | [ ] |
+| Synchronisation des mots en italien | [ ] | [ ] | [ ] |
+| Synchronisation des mots en anglais | [ ] | [ ] | [ ] |
+| Séance de 20 phrases sans toucher l'écran | [ ] | [ ] | [ ] |
+| Pause, saut, réécoute, sortie | [ ] | [ ] | [ ] |
+| Arrière-plan puis retour | [ ] | [ ] | [ ] |
+| Mode Classique inchangé | [ ] | [ ] | [ ] |
 
 ---
 
@@ -215,102 +247,79 @@ Règles :
 
 ### A. Préparation
 - [x] Valider les décisions de la section 8
-- [x] Créer une branche de travail (`feature/modif5-voix-aide-brouillons`)
-- [x] Lancer la suite de tests et le build pour disposer d'un état de référence
+- [x] Créer la branche `feature/modif6-shadowing-visuel`
+- [x] Lancer les tests et le build pour disposer d'un état de référence
 
-### B. Panneau des voix
-- [x] Reproduire le défaut sur Web et Tauri *(cause confirmée dans le code ; validé manuellement)*
-- [x] Créer `AnchoredPopover`
-- [x] L'utiliser pour les voix du header du Laboratoire
-- [x] Fermer le panneau au repli du header et au changement d'onglet
-- [x] Vérifier les deux panneaux de voix du Shadowing, corriger s'ils sont rognés
-- [x] Tests du composant
+### B. Essai technique de la synchronisation
+- [ ] Vérifier les événements de mot sur Chrome, Safari, Tauri macOS et iPhone
+- [ ] Noter les voix qui les émettent
+- [ ] **Point d'arrêt : présenter le résultat à Daniel si une plateforme impose l'estimation**
 
-### C. Conservation des saisies
-- [x] Créer `useLabDraftStore` et `useDraftState`
-- [x] Conserver onglet, langue, brouillon et messages du chat
-- [x] Appliquer la priorité de restauration (D11)
-- [x] Étude : audio, script, vitesse, enregistrement
-- [x] Coach : sources, réglages, exercice, position, résultats
-- [x] Shadowing : sources, réglages, session, phase, temps écoulé
-- [x] Vocabulaire : thème, difficulté, fiche, section, réponses, question
-- [x] Migrer `vocabLabCache` et corriger le cas du thème vidé
-- [x] Arrêter micro, voix et chronomètre au démontage
-- [x] Gérer les générations en cours et les résultats tardifs
-- [x] Brancher « Effacer » / « Quitter » sur la réinitialisation
-- [x] Effacer à la déconnexion, au changement de compte et à la restauration
-- [x] Tests démontage/remontage
+### C. Préparation du texte
+- [x] Écrire les tests à partir du transcript exemple
+- [x] Transcript : en-tête, horodatages, découpage, doublons
+- [x] Listes : lignes, puces, paires mot / traduction
+- [x] JSON : natif, vocabulaire, flashcards
+- [x] Plafond de 200 et cas sans ponctuation
 
-### D. Aide : audit
-- [x] Auditer Premiers pas et Paramètres
-- [x] Auditer IA & Tuteurs
-- [x] Auditer les Labs d'Apprentissage
-- [x] Auditer Bibliothèque et révisions
-- [x] Auditer Entraînements (dont l'accès aux défis)
-- [x] Auditer Carte du savoir & Statistiques
-- [x] Lister les écarts et anomalies constatés et les soumettre à Daniel
+### D. Moteur
+- [x] Créer `useWordSync` (événements, estimation, délai de sécurité)
+- [x] Créer `useVisualShadowing` (cycle, répétitions, rythmes)
+- [x] Gérer pause, précédent, suivant, réécoute, sortie
+- [x] Ignorer les rappels tardifs ; tout arrêter au démontage
+- [x] Pause en arrière-plan et maintien de l'écran allumé
+- [x] Tests du moteur
 
-### E. Aide : contenu et interface
-- [x] Définir le modèle de contenu
-- [x] Rédiger le contenu FR, module par module
-- [x] Faire relire le contenu FR par Daniel
-- [x] Traduire en EN avec les libellés exacts de l'interface
-- [x] Refaire `HelpModal` : centre d'aide, recherche, guide complet
-- [x] Rendre le bouton d'aide accessible sur mobile
-- [x] Générer `GUIDE_UTILISATEUR.md`
-- [x] Supprimer les anciens contenus et clés inutilisées
-- [x] Tests de l'aide
+### E. Interface
+- [x] Ajouter le sélecteur « Classique / Visuel rapide » (Classique par défaut)
+- [x] Écran de configuration : sources, aperçu, durée estimée, réglages
+- [x] Lecteur : texte progressif, compte à rebours, progression, commandes
+- [x] Écran de fin
+- [x] Raccourcis clavier, thème sombre, petit écran, animations réduites
+- [x] Conserver contenu et position pendant la navigation
+- [x] Brancher « Sauvegarder cette source »
 
-### F. Tests
+### F. Aide
+- [x] Décrire le mode en FR et EN avec les libellés exacts
+- [x] Régénérer `GUIDE_UTILISATEUR.md`
+
+### G. Tests
 - [x] Tests automatisés au vert
 - [x] Vérification des types et build de production
-- [x] Matrice manuelle complète
-- [x] Non-régression Modif4 (mode auto, clavier, dialogue A/B, défis)
+- [ ] Matrice manuelle complète
 
-### G. Validation
-- [x] Démonstration des trois points
+### H. Validation et livraison
+- [x] Démonstration avec le transcript exemple
 - [x] **GO #1 de Daniel avant tout déploiement**
-
-### H. Déploiement GitHub + Vercel
 - [x] Passer la version à la valeur validée
-- [x] `git add` fichier par fichier (jamais `git add -A`)
-- [x] Vérifier qu'aucun secret ni `.env*` n'est inclus
-- [x] Commit et push
-- [x] Contrôler le déploiement Vercel et la mise à jour de la PWA
-
-### I. Release Tauri
-- [x] **GO #2 de Daniel**
-- [x] Ne créer aucun tag `v*` tant que `release.yml` n'est pas neutralisé *(vérifié : `release.yml` est uniquement `workflow_dispatch`)*
-- [x] `scripts/deploy-update.sh <version>` (macOS aarch64, clé `~/.tauri/studeo.key`)
-- [x] Vérifier `releases/latest.json`
-- [x] Tester la mise à jour depuis la version 3.3.4
+- [x] `git add` fichier par fichier, sans secret ni `.env*`
+- [ ] Commit, push, contrôle Vercel et mise à jour de la PWA
+- [ ] **GO #2 de Daniel avant la release Tauri**
+- [ ] `scripts/deploy-update.sh <version>` puis test de mise à jour depuis la 3.3.5
 
 ---
 
-## 8. Décisions validées (24/12/2026)
+## 8. Décisions à valider
 
-| # | Question | Décision retenue |
+| # | Question | Proposition |
 |---|---|---|
-| 1 | Numéro de version | 3.3.5 |
-| 2 | Langues de l'aide | FR et EN |
-| 3 | Ordre de livraison | Voix, puis saisies, puis aide, dans une seule version |
-| 4 | Conserver aussi l'exercice en cours, pas seulement les champs | Oui |
-| 5 | Conserver aussi après fermeture de l'application | Non |
-| 6 | Conserver les messages du chat du Laboratoire | Oui |
-| 7 | Bouton d'aide sur mobile | Oui |
-| 8 | `GUIDE_UTILISATEUR.md` | Remplacé, généré depuis la même source |
-| 9 | Images ou captures dans l'aide | Non, texte et icônes (les captures vieillissent vite) |
-| 10 | Défis dessin, musique, échecs, code | Décrits seulement s'ils sont accessibles depuis l'interface |
+| V1 | Lecteur dans l'application plutôt qu'un fichier vidéo ? | **Validé** : lecteur dans l'application |
+| V2 | Temps de réponse limité, avec 3 rythmes ? Faut-il aussi un rythme « Libre » (attendre un clic) ? | **Validé** : selon la phrase, 3 rythmes, sans « Libre » |
+| V3 | Répétitions par phrase | **Validé** : 2 par défaut, réglable de 1 à 3 |
+| V4 | Enregistrer la voix de l'utilisateur ? | **Validé** : non en version 1, décompte seul |
+| V5 | Listes : lire les mots tels quels, ou faire créer des phrases par l'IA ? | **Validé** : tels quels |
+| V6 | Source « Thème » dans ce mode ? | **Validé** : non en version 1 |
+| V7 | Traduction affichée | **Validé** : seulement si la source la fournit |
+| V8 | Plafond de phrases | **Validé** : 200 |
+| V9 | Numéro de version | **Validé** : 3.4.0 |
 
 **Hypothèses**
-- « Deuxième bouton en partant de la droite » désigne le bouton « Voix du professeur ».
-- « Guide utilisateur » et « centre d'aide » sont les deux vues de la fenêtre d'aide actuelle.
+- Validé : il **y a** un temps limité pour répéter (voir V2).
+- La vidéo n'a pas été visionnée : le déroulement est déduit de la description et du transcript. Validé par Daniel : les mots apparaissent un par un pendant la lecture (D7).
 
 ---
 
 ## 9. Dette technique observée (hors périmètre)
 
-- `ShadowingLabTab.tsx` est très volumineux ; un découpage serait utile ensuite.
-- Plusieurs messages de `useShadowingMode` sont écrits en dur en français, et l'échec de génération affiche un message générique (même défaut que celui corrigé dans le Coach).
-- Les listes de modèles IA par défaut dans `SettingsScreen.tsx` sont anciennes.
-- `release.yml` reste à neutraliser.
+- `ShadowingLabTab.tsx` est très volumineux ; le nouveau mode est placé dans des fichiers séparés pour ne pas l'alourdir.
+- `useShadowingMode` affiche un message d'erreur générique quand la génération échoue.

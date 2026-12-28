@@ -336,6 +336,82 @@ export function prepareVisualSource(
     return parseVisualTranscript(trimmed);
 }
 
+// ---------------------------------------------------------------------------
+// Source commune depuis Labo Shadowing & débits prédéfinis (D7)
+// ---------------------------------------------------------------------------
+
+export type LabSourceType = 'theme' | 'list' | 'file' | 'transcript' | 'json';
+
+export interface LabSourcePayload {
+    type: LabSourceType;
+    /** Texte brut (fichier .md/.txt, transcript, liste collée ou thème) */
+    rawText?: string;
+    /** Données JSON déjà parsées (pour type === 'json') */
+    jsonData?: unknown;
+    /** Libellé affiché (nom du fichier, du thème, etc.) */
+    label: string;
+    /** Langue cible (pour l'extraction de paires dans les flashcards JSON) */
+    targetLang?: string;
+}
+
+/**
+ * Indique si une saisie texte comporte plusieurs lignes non vides (D4 :
+ * multiligne = liste lue telle quelle, monoligne = thème à générer par l'IA).
+ */
+export function isMultilineInput(text: string): boolean {
+    return text
+        .split(/\r?\n/)
+        .filter((line) => line.trim().length > 0).length > 1;
+}
+
+/**
+ * Transforme une source choisie sur l'écran Labo Shadowing en phrases
+ * prêtes pour le mode Visuel rapide. Pour `theme`, renvoie un résultat vide
+ * (les phrases sont générées de façon asynchrone par l'IA).
+ */
+export function prepareFromLabSource(source: LabSourcePayload): VisualParseResult {
+    switch (source.type) {
+        case 'transcript':
+            return parseVisualTranscript(source.rawText || '');
+        case 'file':
+        case 'list':
+            return parseVisualList(source.rawText || '');
+        case 'json':
+            return parseVisualJson(source.jsonData ?? source.rawText ?? '', source.targetLang);
+        case 'theme':
+        default:
+            return buildResult([], 'list');
+    }
+}
+
+export type VisualRatePreset = 'slow' | 'normal' | 'fast';
+
+export const VISUAL_RATE_PRESETS: Record<VisualRatePreset, number> = {
+    slow: 0.70,
+    normal: 0.85,
+    fast: 1.05,
+};
+
+/**
+ * Ramène une vitesse enregistrée (ex. ancien curseur 0,65–1,2) au palier
+ * Lent / Normal / Rapide le plus proche (D7).
+ */
+export function snapVisualRate(rate: number | undefined | null): number {
+    if (typeof rate !== 'number' || !Number.isFinite(rate)) {
+        return VISUAL_RATE_PRESETS.normal;
+    }
+    let closest = VISUAL_RATE_PRESETS.normal;
+    let bestDiff = Infinity;
+    for (const preset of Object.values(VISUAL_RATE_PRESETS)) {
+        const diff = Math.abs(rate - preset);
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            closest = preset;
+        }
+    }
+    return closest;
+}
+
 /**
  * Estime la durée de lecture d'une phrase en secondes (~13 caractères/s à vitesse 1.0).
  */

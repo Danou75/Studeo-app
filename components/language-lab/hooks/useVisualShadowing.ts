@@ -41,6 +41,7 @@ export interface UseVisualShadowingReturn {
     isSpeaking: boolean;
     usingEstimation: boolean;
     start: (startIndex?: number) => void;
+    restorePaused: (pos: { phraseIndex: number; repetitionIndex?: number; elapsedSessionMs?: number }) => void;
     pause: () => void;
     resume: () => void;
     togglePause: () => void;
@@ -348,6 +349,33 @@ export function useVisualShadowing(
         onQuit?.();
     }, [clearAllTimers, onQuit, releaseWakeLock, wordSync]);
 
+    const restorePaused = useCallback(
+        (pos: { phraseIndex: number; repetitionIndex?: number; elapsedSessionMs?: number }) => {
+            const list = configRef.current.activePhrases;
+            if (list.length === 0) {
+                setStatus('finished');
+                return;
+            }
+            cycleIdRef.current += 1;
+            clearAllTimers();
+            wordSync.stop();
+            const clampedIdx = Math.max(0, Math.min(pos.phraseIndex, list.length - 1));
+            const clampedRep = Math.max(
+                0,
+                Math.min(pos.repetitionIndex ?? 0, configRef.current.repetitions - 1),
+            );
+            setPhraseIndex(clampedIdx);
+            setRepetitionIndex(clampedRep);
+            setResponseRemainingMs(0);
+            setResponseTotalMs(0);
+            if (typeof pos.elapsedSessionMs === 'number') {
+                setElapsedSessionMs(pos.elapsedSessionMs);
+            }
+            setStatus('paused');
+        },
+        [clearAllTimers, wordSync],
+    );
+
     // Pause automatique en arrière-plan (R7) + maintien de l'écran allumé
     useEffect(() => {
         const isActive = status === 'countdown' || status === 'listen' || status === 'respond';
@@ -398,6 +426,7 @@ export function useVisualShadowing(
         isSpeaking: wordSync.isSpeaking,
         usingEstimation: wordSync.usingEstimation,
         start,
+        restorePaused,
         pause,
         resume,
         togglePause,

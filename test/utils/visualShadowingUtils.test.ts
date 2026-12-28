@@ -1,10 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import {
     MAX_VISUAL_PHRASES,
+    VISUAL_RATE_PRESETS,
     parseVisualTranscript,
     parseVisualList,
     parseVisualJson,
     prepareVisualSource,
+    prepareFromLabSource,
+    isMultilineInput,
+    snapVisualRate,
     estimateVisualSessionSeconds,
 } from '../../components/language-lab/visualShadowingUtils';
 
@@ -190,5 +194,84 @@ describe('visualShadowingUtils — prepareVisualSource & estimation', () => {
         });
         expect(secsNormal).toBeGreaterThan(0);
         expect(secsCalm).toBeGreaterThan(secsNormal);
+    });
+});
+
+describe('visualShadowingUtils — prepareFromLabSource (source commune)', () => {
+    it('prépare un transcript via parseVisualTranscript', () => {
+        const res = prepareFromLabSource({
+            type: 'transcript',
+            rawText: '[00:05] Buongiorno!\n[00:10] Come stai?',
+            label: 'Transcript',
+        });
+        expect(res.sourceKind).toBe('transcript');
+        expect(res.items.map((i) => i.text)).toEqual(['Buongiorno!', 'Come stai?']);
+    });
+
+    it('prépare un fichier .md brut en conservant les traductions de tableau', () => {
+        const rawMd = '| Il conto | L’addition |\n|---|---|\n| Un caffè | Un café |';
+        const res = prepareFromLabSource({
+            type: 'file',
+            rawText: rawMd,
+            label: 'restaurant',
+        });
+        expect(res.sourceKind).toBe('list');
+        expect(res.items.map(({ text, translation }) => ({ text, translation }))).toEqual([
+            { text: 'Il conto', translation: 'L’addition' },
+            { text: 'Un caffè', translation: 'Un café' },
+        ]);
+    });
+
+    it('prépare une liste collée dans le presse-papiers', () => {
+        const res = prepareFromLabSource({
+            type: 'list',
+            rawText: '- Ciao — Salut\n- Grazie : Merci',
+            label: 'Liste collée',
+        });
+        expect(res.sourceKind).toBe('list');
+        expect(res.items.map(({ text, translation }) => ({ text, translation }))).toEqual([
+            { text: 'Ciao', translation: 'Salut' },
+            { text: 'Grazie', translation: 'Merci' },
+        ]);
+    });
+
+    it('prépare un objet JSON déjà parsé (natif, vocabulaire ou flashcards)', () => {
+        const res = prepareFromLabSource({
+            type: 'json',
+            jsonData: { cards: [{ terms: { fr: 'Merci', it: 'Grazie' } }] },
+            label: 'flashcards',
+            targetLang: 'it',
+        });
+        expect(res.sourceKind).toBe('json');
+        expect(res.items.map(({ text, translation }) => ({ text, translation }))).toEqual([
+            { text: 'Grazie', translation: 'Merci' },
+        ]);
+    });
+
+    it('renvoie un résultat vide pour un thème (géré par génération IA)', () => {
+        const res = prepareFromLabSource({
+            type: 'theme',
+            rawText: 'Commander au restaurant',
+            label: 'Commander au restaurant',
+        });
+        expect(res.items).toHaveLength(0);
+    });
+});
+
+describe('visualShadowingUtils — isMultilineInput & snapVisualRate', () => {
+    it('distingue une saisie monoligne (thème) d’une saisie multiligne (liste)', () => {
+        expect(isMultilineInput('Au restaurant')).toBe(false);
+        expect(isMultilineInput('  Au restaurant  \n\n')).toBe(false);
+        expect(isMultilineInput('Il conto\nUn caffè')).toBe(true);
+    });
+
+    it('ramène toute vitesse enregistrée au palier Lent / Normal / Rapide le plus proche (D7)', () => {
+        expect(snapVisualRate(undefined)).toBe(VISUAL_RATE_PRESETS.normal);
+        expect(snapVisualRate(0.65)).toBe(VISUAL_RATE_PRESETS.slow);
+        expect(snapVisualRate(0.70)).toBe(VISUAL_RATE_PRESETS.slow);
+        expect(snapVisualRate(0.85)).toBe(VISUAL_RATE_PRESETS.normal);
+        expect(snapVisualRate(0.90)).toBe(VISUAL_RATE_PRESETS.normal);
+        expect(snapVisualRate(1.05)).toBe(VISUAL_RATE_PRESETS.fast);
+        expect(snapVisualRate(1.20)).toBe(VISUAL_RATE_PRESETS.fast);
     });
 });

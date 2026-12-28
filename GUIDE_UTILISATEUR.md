@@ -413,17 +413,17 @@ Laboratoire de langues (7 onglets) et Labo Vidéo YouTube.
 
 *Route : `/language-lab`*
 
-**À quoi ça sert** : Travailler la prosodie, le rythme et l’intonation en mode Classique (3 phases progressives : Écoute active, Shadowing guidé ×2, Shadowing aveugle) ou en mode Visuel rapide (lecture mot à mot synchronisée et répétition automatique sans IA).
+**À quoi ça sert** : Travailler la prosodie, le rythme et l’intonation en mode Classique (3 phases progressives : Écoute active, Shadowing guidé ×2, Shadowing aveugle) ou en mode Visuel rapide (lecture mot à mot synchronisée et répétition automatique).
 
 **Y accéder** : Labo de Langues > onglet Shadowing.
 
 **Pas à pas**
 
-1. Choisissez le mode : « Classique » (par défaut) ou « Visuel rapide ».
-2. En mode Classique : choisissez la durée (10, 15 ou 20 min), le niveau et une source (thème, fichier .md/.txt, transcript ou JSON), puis lancez la session avec enregistrement automatique en phases Guidé et Aveugle.
-3. En mode Visuel rapide : importez un « Transcript », une « Liste », un fichier « .md / .txt » ou un « JSON » (jusqu’à 200 phrases, sans IA), ajustez l’aperçu (« Commencer ici », « Arrêter ici » ou case par case), réglez le rythme (« Calme », « Normal », « Rapide »), les répétitions (×1 à ×3) et la vitesse, puis cliquez sur « Démarrer ».
-4. Pendant la lecture automatique (« Écoutez » puis « À vous »), utilisez Espace (pause), ← / → (précédent / suivant), R (réécouter) ou Échap (quitter).
-5. Vous pouvez aussi cliquer sur « Sauvegarder cette source » pour la réutiliser depuis Mes Leçons.
+1. Choisissez la durée (mode Classique : 10, 15 ou 20 min), le niveau et votre source : Thème (ou liste collée sur plusieurs lignes), Fichier .md / .txt, Transcript ou JSON.
+2. Lancez ensuite le mode souhaité : « Classique (N min) » (avec enregistrement automatique en phases Guidé et Aveugle) ou « Visuel rapide ».
+3. En mode Visuel rapide : vérifiez l’aperçu des phrases (générées par l’IA pour un thème, ou lues telles quelles pour un transcript, une liste, un fichier ou un JSON), ajustez les phrases (« Commencer ici », « Arrêter ici » ou case par case), réglez le temps de réponse (« Calme », « Normal », « Rapide »), les répétitions (×1 à ×3) et le débit de la voix (« Lent », « Normal », « Rapide »), puis cliquez sur « Démarrer ».
+4. Pendant la lecture automatique (« Écoutez » puis « À vous »), utilisez Espace (pause), ← / → (précédent / suivant), R (réécouter) ou Échap (quitter vers les réglages). « ← Changer de source » ou « Nouveau contenu » ramènent à l’écran principal.
+5. Vous pouvez aussi cliquer sur « Sauvegarder cette source » sur l’écran principal pour la réutiliser depuis Mes Leçons.
 
 **Problèmes fréquents**
 

@@ -1,9 +1,9 @@
-# SPEC — Studeo : Shadowing, mode « Visuel rapide »
+# SPEC — Studeo : Shadowing, un seul écran de source pour les deux modes
 
-**Statut : VALIDÉE — aucun code écrit**
-**Version de départ : 3.3.5 — Version cible proposée : 3.4.0**
+**Statut : DÉCISIONS VALIDÉES (D1 à D9) — aucun code écrit pour cette modification**
+**Version cible : 3.4.0 (à confirmer selon ce qui est déjà déployé)**
 **Date : 28/12/2026**
-Spec précédente conservée : `SPEC Modif5.md`.
+Spec précédente (mode « Visuel rapide ») conservée : `SPEC Modif6.md`.
 
 ---
 
@@ -11,315 +11,158 @@ Spec précédente conservée : `SPEC Modif5.md`.
 
 ### 1.1 Demande
 
-Ajouter au Shadowing une **alternative** plus visuelle et automatique : à partir d'un transcript ou d'une liste de mots / expressions, les mots apparaissent au moment où ils sont dits, puis l'utilisateur répète la phrase affichée dans un temps limité. Le mode actuel ne doit pas être remplacé.
-
-Référence : https://youtu.be/CKEFesjR-4U (« Speak Italian AT THE RESTAURANT », 19 min 46) et son transcript.
+1. L'utilisateur passe d'abord par l'écran « Labo Shadowing » et choisit sa source : thème, fichier `.md`, transcript, JSON ou presse-papiers.
+2. Une fois la source choisie, il choisit le mode :
+   - **Classique** : la session se lance, sans aucun changement ;
+   - **Visuel rapide** : l'écran Visuel rapide s'ouvre.
+3. L'écran Visuel rapide ne propose plus de saisie de source.
+4. Il propose : temps de réponse, répétitions par phrase et **débit de la voix (Lent, Normal, Rapide)**.
 
 ### 1.2 Exigences
 
 | ID | Exigence |
 |---|---|
-| E1 | Nouveau mode « Visuel rapide », à côté du mode actuel (appelé ici « Classique ») |
-| E2 | Sources : transcript, liste de mots ou d'expressions |
-| E3 | Affichage des mots synchronisé avec la voix |
-| E4 | L'utilisateur répète la phrase qu'il a sous les yeux |
-| E5 | Déroulement entièrement automatique |
-| E6 | Temps de réponse limité |
-| E7 | Le mode Classique reste inchangé |
+| E1 | Une seule saisie de source, sur l'écran principal |
+| E2 | Choix du mode après le choix de la source |
+| E3 | Mode Classique inchangé (déroulement, durées, génération, enregistrements) |
+| E4 | Écran Visuel rapide sans onglets de source |
+| E5 | Débit de la voix en 3 choix |
 
-### 1.3 L'existant
+### 1.3 Constats dans le code actuel
 
-| Élément | Aujourd'hui | Conséquence |
-|---|---|---|
-| Déroulement | 3 phases (écoute, guidé, aveugle), bouton « Suivant » à chaque phrase (`ShadowingLabTab.tsx`) | Le nouveau mode a son propre enchaînement, sans phases ni clic |
-| Texte | Phrase entière affichée d'un coup | Il faut un affichage mot à mot |
-| Transcript | Envoyé à l'IA, limité à 5 000 caractères, phrases réécrites | Le nouveau mode lit le texte **tel quel**, sans IA |
-| Voix | `speechSynthesis`, vitesse 0,85 | Réutilisable ; la synchronisation mot à mot n'existe pas |
-| Brouillons | `useLabDraftStore` (mémoire) | À réutiliser |
-
-### 1.4 Mesures sur le transcript exemple
-
-- 224 phrases brutes, dont 100 paires identiques consécutives (chaque phrase d'exercice figure deux fois).
-- 124 phrases après dédoublonnage : 14 d'introduction, **102 d'exercice**, 8 de conclusion.
-
-Ce que l'import doit donc gérer :
-1. Les horodatages au format `\[00:32]` (avec barre oblique), que `cleanTranscript` ne reconnaît pas.
-2. L'en-tête (titre, chaîne, URL) situé avant `## Transcript`.
-3. Les doublons qui diffèrent seulement par l'apostrophe (`’` ou `'`), parfois à cheval sur deux horodatages.
-4. L'introduction et la conclusion, qui ne sont pas à répéter.
-5. Le plafond actuel de 75 phrases (`MAX_SOURCE_PHRASES`), trop bas ici.
-
-### 1.5 « Vidéo ou équivalent »
-
-**Recommandation : un lecteur animé dans l'application, pas un fichier vidéo.**
-
-| | Lecteur intégré (retenu) | Vidéo générée |
-|---|---|---|
-| Coût | Nul (voix du système) | Service de rendu ou d'IA payant |
-| Attente | Immédiat | Génération à chaque contenu |
-| Réglages (voix, vitesse, temps) | Modifiables en cours de route | Figés |
-| Web, Mac, iPhone | Un seul composant | Stockage et formats à gérer |
+| Constat | Conséquence |
+|---|---|
+| Le sélecteur « Classique / Visuel rapide » est en haut de `ShadowingLabTab` | À remplacer par un choix en bas, après la source |
+| `ShadowingVisualSetup` a ses propres onglets et ses propres brouillons (`visual_*`) | À supprimer |
+| Un curseur « Vitesse » (0,65 à 1,2) existe déjà sur l'écran Visuel | Il est remplacé par les 3 boutons |
+| L'onglet « Fichier .md » ne garde que le texte nettoyé par `parseMdContent`, qui retire les `\|` des tableaux | Conserver aussi le texte brut, sinon les traductions des tableaux sont perdues en Visuel |
+| Le mode Visuel lit le texte tel quel ; un thème n'a pas de phrases à lire | Il faut les générer par l'IA (D3) |
+| Le collage presse-papiers est dans l'onglet « Thème » | Distinguer un sujet d'une liste collée (D4) |
+| La session Visuel est un état local de `ShadowingLabTab` (`visualSession`) | D'après le code, elle est perdue en passant par les Paramètres, contrairement à R8 de la spec précédente. À vérifier puis corriger (D8) |
 
 ---
 
 ## 2. Périmètre
 
-**Inclus**
-- Sélecteur « Classique / Visuel rapide » sur l'écran de configuration du Shadowing.
-- Sources : transcript collé, liste collée, fichier `.md` / `.txt`, JSON.
-- Aperçu des phrases avant lancement, avec retrait des lignes inutiles.
-- Lecteur automatique : apparition des mots, compte à rebours, enchaînement.
-- Aide FR et EN, `GUIDE_UTILISATEUR.md`.
+**Inclus** : choix du mode après la source, écran de réglages Visuel simplifié, débit en 3 choix, génération pour un thème, conservation de la position, aide FR et EN, tests.
 
-**Exclu (version 1)**
-- Export d'une vidéo.
-- Import direct depuis une URL YouTube.
-- Micro, enregistrement et notation de la prononciation.
-- Traduction automatique.
-- Source « Thème » (génération IA à partir d'un sujet) : elle reste dans le mode Classique.
-- Toute modification de Supabase.
+**Exclu** : changement du déroulement Classique ou Visuel, micro en mode Visuel, Supabase.
 
 ---
 
 ## 3. Décisions proposées
 
-| ID | Décision | Raison |
-|---|---|---|
-| D1 | Mode séparé : ses propres composants et hooks. `useShadowingMode` n'est pas modifié | Garantit E7 |
-| D2 | Transcript et liste utilisés tels quels, sans IA | Fidélité, gratuité, départ immédiat |
-| D3 | Cycle par phrase : **écoute** (les mots apparaissent) → **à vous** (phrase entière, compte à rebours) | Reproduit la vidéo |
-| D4 | 2 répétitions du cycle par défaut (réglable 1, 2, 3) | La vidéo exemple semble présenter chaque phrase deux fois |
-| D5 | Temps de réponse = durée de la phrase lue × facteur + marge, minimum 1,5 s. Rythmes : Calme (×1,8), Normal (×1,3), Rapide (×1,0) ; marge 0,5 s | Le temps suit la longueur de la phrase |
-| D6 | Synchronisation par les événements de mot de la voix (`onboundary`), avec repli sur une estimation | Ces événements manquent sur certaines voix |
-| D7 | Toute la phrase est mise en page dès le départ, les mots non dits sont invisibles | Le texte ne saute pas |
-| D8 | Aucun micro en version 1 | Pas d'écho ni d'attente de permission ; l'enchaînement reste fluide |
-| D9 | Plafond de 200 phrases pour ce mode seulement | Couvre l'exemple (124) ; le Coach garde 75 |
-| D10 | La durée de séance découle du nombre de phrases ; une estimation est affichée avant le départ | On ne coupe pas un transcript à 10, 15 ou 20 min |
-| D11 | Commandes disponibles mais jamais obligatoires : pause, précédent, suivant, réécouter, quitter | Automatique, sans perdre le contrôle |
-
-Estimation pour l'exemple : environ 11 s par phrase (2 cycles), soit à peu près 19 min pour les 102 phrases d'exercice, proche de la durée de la vidéo.
+| ID | Décision |
+|---|---|
+| D1 | **Validé** — L'écran principal garde Durée, Niveau, Thèmes et les 4 onglets. En bas, deux boutons : « Classique (N min) » et « Visuel rapide ». Ils sont actifs quand une source est prête |
+| D2 | **Validé** — La Durée ne concerne que le Classique (libellé « Durée — mode Classique ») |
+| D3 | **Validé** — Thème + Visuel : l'IA génère les phrases (avec le Niveau choisi et le nombre de base de la Durée : 8, 12 ou 16), puis elles s'affichent dans l'aperçu |
+| D4 | **Validé** — Texte de l'onglet Thème sur plusieurs lignes, en mode Visuel : lu tel quel comme une liste. Sur une seule ligne : traité comme un thème. L'écran indique le choix fait et permet de l'inverser |
+| D5 | **Validé** — L'aperçu des phrases (cocher, « Commencer ici », « Arrêter ici », plafond de 200) reste sur l'écran Visuel |
+| D6 | **Validé** — « Sauvegarder cette source » reste sur l'écran principal seulement |
+| D7 | **Validé** — Débit : Lent 0,70 · Normal 0,85 (défaut) · Rapide 1,05. Une ancienne valeur enregistrée est ramenée au choix le plus proche |
+| D8 | **Validé** — La séance Visuel (phrases, réglages, position) est conservée dans `useLabDraftStore` ; au retour elle est en pause |
+| D9 | **Validé** — Navigation : « ← Changer de source » sur l'écran Visuel ; quitter le lecteur ramène à cet écran ; « Nouveau contenu » ramène à l'écran principal |
 
 ---
 
 ## 4. Architecture
 
-### 4.1 Vue d'ensemble
+### 4.1 Parcours
 
 ```
-ShadowingLabTab (configuration)
-├── Sélecteur de mode
-├── Classique ──────► flux actuel inchangé (useShadowingMode)
+Labo Shadowing (source)
+├── Classique ──► session Classique (inchangée)
 └── Visuel rapide
-      Source ──► visualShadowingUtils ──► Aperçu des phrases ──► ShadowingVisualPlayer
-                 (nettoyage, découpage,    (cocher / décocher)     ├── useVisualShadowing (enchaînement)
-                  dédoublonnage)                                   └── useWordSync (voix et mots)
+      prepareFromLabSource ──► Réglages + aperçu ──► Lecteur
+        (thème : IA)            temps de réponse
+                                répétitions
+                                débit
 ```
 
-### 4.2 Préparation du texte (fonctions pures)
+### 4.2 Source transmise
+
+Un seul objet décrit la source choisie : type (thème, liste, fichier, transcript, JSON), texte brut ou données JSON, libellé. Une fonction pure `prepareFromLabSource` le transforme en phrases avec les fonctions existantes :
 
 | Source | Traitement |
 |---|---|
-| Transcript | Garder ce qui suit `## Transcript` s'il existe ; retirer horodatages (`00:32`, `[00:32]`, `\[00:32]`, `1:02:03`) ; recoller les lignes ; découper en phrases ; fusionner les doublons consécutifs (apostrophes et casse normalisées) |
-| Liste collée ou `.md` / `.txt` | Une ligne = un élément ; retirer puces et numéros ; reconnaître `mot — traduction`, `mot : traduction`, tableau à deux colonnes |
-| JSON natif Shadowing | `phrases[].text` et `translation` |
-| JSON vocabulaire ou flashcards | Terme dans la langue cible ; traduction affichée si présente |
+| Transcript | `parseVisualTranscript` |
+| Fichier `.md` / `.txt` | `parseVisualList` sur le **texte brut** |
+| Presse-papiers ou saisie multiligne | `parseVisualList` |
+| JSON | `parseVisualJson` (natif, vocabulaire, flashcards, autre) |
+| Thème | Génération IA, puis les mêmes éléments |
 
-Modèle d'un élément (description) : identifiant, texte, traduction facultative, retenu (oui / non).
+Les exclusions cochées dans l'aperçu sont remises à zéro quand la source change.
 
-Les fonctions existantes (`parseMdContent`, `cleanTranscript`, `splitIntoSentences`) gardent leur comportement actuel.
+### 4.3 Génération pour un thème
 
-### 4.3 Enchaînement
+La requête IA et la lecture de la réponse sont sorties de `useShadowingMode.generate` dans une fonction partagée. `generate` l'appelle et garde le même comportement (tests écrits avant le déplacement). Le mode Visuel l'appelle sans ouvrir de session Classique. Une réponse arrivée après un changement de source ou de langue est ignorée.
 
-```
-prêt ─(Démarrer)─► écoute ─► à vous ─► répétition suivante ? ─► écoute
-                                              │ non
-                                              ▼
-                                    phrase suivante ? ─► écoute
-                                              │ non
-                                              ▼
-                                           terminé
-pause : possible depuis « écoute » et « à vous » ; la reprise relance le cycle en cours
-```
-
-- Décompte 3-2-1 au démarrage. Le bouton « Démarrer » sert aussi à autoriser la voix sur iPhone.
-- Chaque cycle porte un numéro : après pause, saut ou sortie, les anciens rappels de la voix et les anciens minuteurs sont ignorés.
-
-### 4.4 Synchronisation des mots
-
-1. La voix émet des événements de mot : chaque mot apparaît à son signal.
-2. Aucun événement après un court délai : apparition estimée d'après la longueur des mots et la vitesse.
-3. L'estimation est corrigée avec la durée réelle des phrases déjà lues avec la même voix.
-4. À la fin de la lecture, tous les mots sont affichés.
-
-Les voix locales sont placées en tête et signalées comme « meilleure synchronisation » après vérification sur chaque plateforme.
-
-### 4.5 Écran du lecteur
-
-```
-┌───────────────────────────────────────┐
-│ ✕        Visuel rapide        12/102  │
-│ ▓▓▓▓▓░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  │
-│                                       │
-│             🔊  ÉCOUTEZ               │
-│                                       │
-│       Avete  un  tavolo  libero?      │  ← grand texte, mot en cours coloré
-│        (traduction, si présente)      │
-│                                       │
-│          🎙️  À VOUS  ◔ 3 s            │  ← anneau qui se vide
-│                 ● ○                   │  ← répétition 1 sur 2
-│                                       │
-│     ⏮      ⏯      🔁      ⏭           │
-└───────────────────────────────────────┘
-```
-
-- Couleur d'ambiance différente pour « Écoutez » et « À vous », toujours accompagnée d'un libellé et d'une icône.
-- Clavier : Espace (pause), flèches (précédent / suivant), R (réécouter), Échap (quitter). Les touches sont actives seulement dans le lecteur.
-- Animations réduites si le système le demande.
-- Écran maintenu allumé quand la plateforme le permet.
-
-### 4.6 Réglages
-
-Rythme (D5), répétitions (D4), vitesse de la voix, voix (`AnchoredPopover` existant), affichage de la traduction. Les préférences sont enregistrées sur l'appareil. Le contenu et la position restent dans `useLabDraftStore`, zone `shadowing`, avec des clés préfixées `visual`.
-
-### 4.7 Fichiers
+### 4.4 Fichiers
 
 | Action | Fichier |
 |---|---|
-| Créer | `components/language-lab/ShadowingVisualSetup.tsx` |
-| Créer | `components/language-lab/ShadowingVisualPlayer.tsx` |
-| Créer | `components/language-lab/hooks/useVisualShadowing.ts` |
-| Créer | `components/language-lab/hooks/useWordSync.ts` |
-| Créer | `components/language-lab/visualShadowingUtils.ts` |
-| Créer | tests vitest associés |
-| Modifier | `components/ShadowingLabTab.tsx` : sélecteur de mode et aiguillage seulement |
-| Modifier | `constants/help/fr.ts`, `constants/help/en.ts`, `GUIDE_UTILISATEUR.md` |
+| Modifier | `components/ShadowingLabTab.tsx` : retrait du sélecteur du haut, deux boutons de lancement, texte brut du fichier, navigation |
+| Modifier | `components/language-lab/ShadowingVisualSetup.tsx` : retrait des onglets et de la sauvegarde, ajout du retour et du débit |
+| Modifier | `components/language-lab/ShadowingVisualPlayer.tsx` et `hooks/useVisualShadowing.ts` : position conservée |
+| Modifier | `components/language-lab/visualShadowingUtils.ts` : `prepareFromLabSource`, débits |
+| Créer | `components/language-lab/shadowingGeneration.ts` |
+| Modifier | `components/language-lab/hooks/useShadowingMode.ts` : appel de la fonction partagée |
+| Modifier | tests, `constants/help/fr.ts`, `constants/help/en.ts`, `GUIDE_UTILISATEUR.md` |
 
 ---
 
-## 5. Comportements attendus
-
-### Parcours
-1. Shadowing → « Visuel rapide ».
-2. Je colle le transcript → l'application annonce le nombre de phrases et la durée estimée.
-3. Je retire l'introduction et la conclusion (« Commencer ici » / « Arrêter ici », ou case par case).
-4. « Démarrer » → tout s'enchaîne sans autre clic.
-5. À la fin : nombre de phrases, temps passé, « Recommencer », « Nouveau contenu ».
-
-### Cas limites
+## 5. Cas limites
 
 | ID | Cas | Comportement |
 |---|---|---|
-| R1 | Aucune phrase exploitable | Démarrage désactivé, message explicite |
-| R2 | Plus de 200 phrases | Les 200 premières sont retenues, l'excédent est annoncé |
-| R3 | Transcript sans ponctuation | Découpage par lignes, puis en groupes d'environ 12 mots |
-| R4 | Aucune voix pour la langue | Message et lien vers le choix de voix ; pas de lecture dans une autre langue |
-| R5 | Voix sans événements de mot | Estimation (4.4) |
-| R6 | La voix ne signale jamais la fin | Délai de sécurité, puis poursuite |
-| R7 | Application en arrière-plan ou écran verrouillé | Pause automatique |
-| R8 | Passage par les Paramètres | Retour au même endroit, en pause |
-| R9 | Changement de langue d'apprentissage | Séance arrêtée ; chaque langue garde son brouillon |
-| R10 | Langue du texte différente de la langue active | Signalée dans l'aperçu : vérifier la langue avant de démarrer |
+| R1 | Aucune phrase exploitable | Message et retour possible à la source |
+| R2 | Échec de la génération IA | Message, bouton « Réessayer » |
+| R3 | Changement de source après réglages | Nouvel aperçu, exclusions remises à zéro, réglages conservés |
+| R4 | Source chargée depuis Mes Leçons | Elle remplit l'écran principal ; le mode se choisit ensuite |
+| R5 | Aucune voix pour la langue | Démarrage désactivé, choix de voix |
+| R6 | Passage par les Paramètres | Retour au même écran et à la même phrase, en pause |
 
 ---
 
-## 6. Plan de test
-
-**Automatisé (vitest)**
-- Préparation du texte, avec un extrait du transcript exemple : en-tête, horodatages, doublons, plafond.
-- Enchaînement avec minuteurs simulés : cycles, rythmes, pause, saut, sortie, rappels tardifs ignorés.
-- Synchronisation : avec événements, sans événements, sans signal de fin.
-- Non-régression : le mode Classique se lance et se déroule comme avant.
-
-**Manuel**
-
-| Scénario | Web | Tauri macOS | PWA iPhone |
-|---|---|---|---|
-| Synchronisation des mots en italien | [ ] | [ ] | [ ] |
-| Synchronisation des mots en anglais | [ ] | [ ] | [ ] |
-| Séance de 20 phrases sans toucher l'écran | [ ] | [ ] | [ ] |
-| Pause, saut, réécoute, sortie | [ ] | [ ] | [ ] |
-| Arrière-plan puis retour | [ ] | [ ] | [ ] |
-| Mode Classique inchangé | [ ] | [ ] | [ ] |
-
----
-
-## 7. Checklist des tâches
+## 6. Checklist des tâches
 
 ### A. Préparation
-- [x] Valider les décisions de la section 8
-- [x] Créer la branche `feature/modif6-shadowing-visuel`
-- [x] Lancer les tests et le build pour disposer d'un état de référence
+- [x] Valider les décisions D1 à D9
+- [x] Enregistrer l'état actuel (commit) puis créer la branche de travail
+- [x] Lancer les tests et le build pour l'état de référence
+- [x] Vérifier le comportement actuel au retour des Paramètres
 
-### B. Essai technique de la synchronisation
-- [ ] Vérifier les événements de mot sur Chrome, Safari, Tauri macOS et iPhone
-- [ ] Noter les voix qui les émettent
-- [ ] **Point d'arrêt : présenter le résultat à Daniel si une plateforme impose l'estimation**
+### B. Source commune
+- [x] Écrire les tests de `prepareFromLabSource`
+- [x] Conserver le texte brut des fichiers `.md` / `.txt`
+- [x] Gérer les 5 types de source, dont la liste collée
 
-### C. Préparation du texte
-- [x] Écrire les tests à partir du transcript exemple
-- [x] Transcript : en-tête, horodatages, découpage, doublons
-- [x] Listes : lignes, puces, paires mot / traduction
-- [x] JSON : natif, vocabulaire, flashcards
-- [x] Plafond de 200 et cas sans ponctuation
+### C. Génération pour un thème
+- [x] Tests de caractérisation de `generate`
+- [x] Créer `shadowingGeneration.ts` et l'utiliser dans `useShadowingMode`
+- [x] Génération pour le mode Visuel, avec attente, erreur et annulation
 
-### D. Moteur
-- [x] Créer `useWordSync` (événements, estimation, délai de sécurité)
-- [x] Créer `useVisualShadowing` (cycle, répétitions, rythmes)
-- [x] Gérer pause, précédent, suivant, réécoute, sortie
-- [x] Ignorer les rappels tardifs ; tout arrêter au démontage
-- [x] Pause en arrière-plan et maintien de l'écran allumé
-- [x] Tests du moteur
+### D. Interface
+- [x] Retirer le sélecteur du haut
+- [x] Ajouter les deux boutons de lancement
+- [x] Retirer les onglets de source et la sauvegarde de l'écran Visuel
+- [x] Ajouter « ← Changer de source » et le résumé de la source
+- [x] Remplacer le curseur par « Lent / Normal / Rapide »
+- [x] Conserver séance et position
 
-### E. Interface
-- [x] Ajouter le sélecteur « Classique / Visuel rapide » (Classique par défaut)
-- [x] Écran de configuration : sources, aperçu, durée estimée, réglages
-- [x] Lecteur : texte progressif, compte à rebours, progression, commandes
-- [x] Écran de fin
-- [x] Raccourcis clavier, thème sombre, petit écran, animations réduites
-- [x] Conserver contenu et position pendant la navigation
-- [x] Brancher « Sauvegarder cette source »
+### E. Aide et tests
+- [x] Mettre à jour l'aide FR et EN et `GUIDE_UTILISATEUR.md`
+- [x] Tests automatisés, types et build au vert
+- [x] Essai manuel : chaque source dans les deux modes
+- [x] Essai manuel : Classique inchangé
 
-### F. Aide
-- [x] Décrire le mode en FR et EN avec les libellés exacts
-- [x] Régénérer `GUIDE_UTILISATEUR.md`
+### F. Reste de la spec précédente
+- [x] Essai de synchronisation mot à mot (Chrome, Safari, Mac, iPhone)
+- [x] Matrice de tests manuels
 
-### G. Tests
-- [x] Tests automatisés au vert
-- [x] Vérification des types et build de production
-- [ ] Matrice manuelle complète
-
-### H. Validation et livraison
-- [x] Démonstration avec le transcript exemple
-- [x] **GO #1 de Daniel avant tout déploiement**
-- [x] Passer la version à la valeur validée
-- [x] `git add` fichier par fichier, sans secret ni `.env*`
-- [ ] Commit, push, contrôle Vercel et mise à jour de la PWA
-- [ ] **GO #2 de Daniel avant la release Tauri**
-- [ ] `scripts/deploy-update.sh <version>` puis test de mise à jour depuis la 3.3.5
-
----
-
-## 8. Décisions à valider
-
-| # | Question | Proposition |
-|---|---|---|
-| V1 | Lecteur dans l'application plutôt qu'un fichier vidéo ? | **Validé** : lecteur dans l'application |
-| V2 | Temps de réponse limité, avec 3 rythmes ? Faut-il aussi un rythme « Libre » (attendre un clic) ? | **Validé** : selon la phrase, 3 rythmes, sans « Libre » |
-| V3 | Répétitions par phrase | **Validé** : 2 par défaut, réglable de 1 à 3 |
-| V4 | Enregistrer la voix de l'utilisateur ? | **Validé** : non en version 1, décompte seul |
-| V5 | Listes : lire les mots tels quels, ou faire créer des phrases par l'IA ? | **Validé** : tels quels |
-| V6 | Source « Thème » dans ce mode ? | **Validé** : non en version 1 |
-| V7 | Traduction affichée | **Validé** : seulement si la source la fournit |
-| V8 | Plafond de phrases | **Validé** : 200 |
-| V9 | Numéro de version | **Validé** : 3.4.0 |
-
-**Hypothèses**
-- Validé : il **y a** un temps limité pour répéter (voir V2).
-- La vidéo n'a pas été visionnée : le déroulement est déduit de la description et du transcript. Validé par Daniel : les mots apparaissent un par un pendant la lecture (D7).
-
----
-
-## 9. Dette technique observée (hors périmètre)
-
-- `ShadowingLabTab.tsx` est très volumineux ; le nouveau mode est placé dans des fichiers séparés pour ne pas l'alourdir.
-- `useShadowingMode` affiche un message d'erreur générique quand la génération échoue.
+### G. Livraison
+- [x] **GO #1 avant tout déploiement**
+- [ ] Commit, push, contrôle Vercel et PWA
+- [ ] **GO #2 avant la release Tauri**
+- [ ] Release Tauri et test de mise à jour

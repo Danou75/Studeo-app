@@ -155,12 +155,12 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
     const [excludedIds, setExcludedIds] = useDraftState<string[]>(k('excludedIds'), []);
     const [lastSourceKey, setLastSourceKey] = useDraftState<string>(k('lastSourceKey'), '');
 
-    // Édition locale pour les fichiers .md / .txt (supprimer / ajouter / éditer le texte)
-    const [editedFileItems, setEditedFileItems] = useDraftState<VisualPhraseItem[] | null>(
-        k('editedFileItems'),
+    // Édition locale pour toute source (supprimer / ajouter / éditer le texte)
+    const [editedItems, setEditedItems] = useDraftState<VisualPhraseItem[] | null>(
+        k('editedItems'),
         null,
     );
-    const [editedFileKey, setEditedFileKey] = useDraftState<string>(k('editedFileKey'), '');
+    const [editedSourceKey, setEditedSourceKey] = useDraftState<string>(k('editedSourceKey'), '');
     const [isEditingRaw, setIsEditingRaw] = useState(false);
     const [rawDraft, setRawDraft] = useState('');
     const [newItemText, setNewItemText] = useState('');
@@ -208,14 +208,14 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
     useEffect(() => {
         if (lastSourceKey && lastSourceKey !== currentSourceKey) {
             setExcludedIds([]);
-            setEditedFileItems(null);
-            setEditedFileKey('');
+            setEditedItems(null);
+            setEditedSourceKey('');
             setIsEditingRaw(false);
         }
         if (lastSourceKey !== currentSourceKey) {
             setLastSourceKey(currentSourceKey);
         }
-    }, [currentSourceKey, lastSourceKey, setExcludedIds, setEditedFileItems, setEditedFileKey, setLastSourceKey]);
+    }, [currentSourceKey, lastSourceKey, setExcludedIds, setEditedItems, setEditedSourceKey, setLastSourceKey]);
 
     const runThemeGeneration = useCallback(async () => {
         if (effectiveSource.type !== 'theme') return;
@@ -246,6 +246,8 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
             }));
             setGeneratedItems(mapped);
             setGeneratedKey(currentSourceKey);
+            setEditedItems(null);
+            setEditedSourceKey('');
             setExcludedIds([]);
         } catch (err) {
             if (!isCurrent()) return;
@@ -268,6 +270,8 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
         currentSourceKey,
         setGeneratedItems,
         setGeneratedKey,
+        setEditedItems,
+        setEditedSourceKey,
         setExcludedIds,
     ]);
 
@@ -301,24 +305,23 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
         });
     };
 
-    const isFileSource = effectiveSource.type === 'file';
-    const hasFileEdits = isFileSource && editedFileKey === currentSourceKey && editedFileItems !== null;
+    const hasEdits = editedSourceKey === currentSourceKey && editedItems !== null;
 
     const parsedSync = useMemo(() => {
+        if (hasEdits && editedItems) {
+            return {
+                items: editedItems,
+                truncatedCount: 0,
+            };
+        }
         if (effectiveSource.type === 'theme') {
             return {
                 items: generatedKey === currentSourceKey && generatedItems ? generatedItems : [],
                 truncatedCount: 0,
             };
         }
-        if (hasFileEdits && editedFileItems) {
-            return {
-                items: editedFileItems,
-                truncatedCount: 0,
-            };
-        }
         return prepareFromLabSource(effectiveSource);
-    }, [effectiveSource, generatedKey, currentSourceKey, generatedItems, hasFileEdits, editedFileItems]);
+    }, [effectiveSource, generatedKey, currentSourceKey, generatedItems, hasEdits, editedItems]);
 
     const excludedSet = useMemo(() => new Set(excludedIds), [excludedIds]);
 
@@ -374,11 +377,10 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
     };
 
     const deleteItem = (id: string) => {
-        if (!isFileSource) return;
-        const base = hasFileEdits && editedFileItems ? editedFileItems : parsedSync.items;
+        const base = hasEdits && editedItems ? editedItems : parsedSync.items;
         const next = base.filter((i) => i.id !== id);
-        setEditedFileItems(next);
-        setEditedFileKey(currentSourceKey);
+        setEditedItems(next);
+        setEditedSourceKey(currentSourceKey);
         if (excludedSet.has(id)) {
             setExcludedIds(excludedIds.filter((x) => x !== id));
         }
@@ -386,20 +388,19 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
 
     const addItem = (e?: React.FormEvent) => {
         if (e) e.preventDefault();
-        if (!isFileSource) return;
         const text = newItemText.trim();
         if (!text) return;
         const translation = newItemTranslation.trim() || undefined;
         customItemSeqRef.current += 1;
-        const base = hasFileEdits && editedFileItems ? editedFileItems : parsedSync.items;
+        const base = hasEdits && editedItems ? editedItems : parsedSync.items;
         const nextItem: VisualPhraseItem = {
             id: `vp-custom-${Date.now()}-${customItemSeqRef.current}`,
             text,
             translation,
             included: true,
         };
-        setEditedFileItems([...base, nextItem]);
-        setEditedFileKey(currentSourceKey);
+        setEditedItems([...base, nextItem]);
+        setEditedSourceKey(currentSourceKey);
         setNewItemText('');
         setNewItemTranslation('');
     };
@@ -414,15 +415,15 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
 
     const applyRawEditor = () => {
         const result = parseVisualList(rawDraft);
-        setEditedFileItems(result.items);
-        setEditedFileKey(currentSourceKey);
+        setEditedItems(result.items);
+        setEditedSourceKey(currentSourceKey);
         setExcludedIds([]);
         setIsEditingRaw(false);
     };
 
-    const resetFileEdits = () => {
-        setEditedFileItems(null);
-        setEditedFileKey('');
+    const resetEdits = () => {
+        setEditedItems(null);
+        setEditedSourceKey('');
         setExcludedIds([]);
         setIsEditingRaw(false);
     };
@@ -614,7 +615,7 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
 
             {/* Aperçu des phrases (D5) */}
             {!isGenerating && !genError && (
-                items.length > 0 || isFileSource ? (
+                items.length > 0 || hasEdits ? (
                     <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/70 overflow-hidden">
                         <div className="px-3 py-2.5 bg-gray-50 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2 text-xs">
                             <div className="font-bold text-gray-700 dark:text-gray-200">
@@ -622,7 +623,7 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
                                 <span className="text-primary">{formatEstDuration(estimatedSec)}</span>
                             </div>
                             <div className="flex items-center gap-2 flex-wrap">
-                                {isFileSource && !isEditingRaw && (
+                                {!isEditingRaw && (
                                     <button
                                         type="button"
                                         onClick={openRawEditor}
@@ -632,10 +633,10 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
                                         Éditer le texte
                                     </button>
                                 )}
-                                {hasFileEdits && !isEditingRaw && (
+                                {hasEdits && !isEditingRaw && (
                                     <button
                                         type="button"
-                                        onClick={resetFileEdits}
+                                        onClick={resetEdits}
                                         className="text-[11px] text-amber-600 dark:text-amber-400 hover:underline font-semibold"
                                     >
                                         Réinitialiser
@@ -745,17 +746,15 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
                                                     >
                                                         Arrêter ici
                                                     </button>
-                                                    {isFileSource && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => deleteItem(item.id)}
-                                                            title="Supprimer cet élément"
-                                                            aria-label={`Supprimer la phrase ${idx + 1}`}
-                                                            className="px-1.5 py-0.5 rounded text-[10px] text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20"
-                                                        >
-                                                            <i className="fas fa-trash-alt" aria-hidden="true" />
-                                                        </button>
-                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => deleteItem(item.id)}
+                                                        title="Supprimer cet élément"
+                                                        aria-label={`Supprimer la phrase ${idx + 1}`}
+                                                        className="px-1.5 py-0.5 rounded text-[10px] text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20"
+                                                    >
+                                                        <i className="fas fa-trash-alt" aria-hidden="true" />
+                                                    </button>
                                                 </div>
                                             </div>
                                         ))}
@@ -766,37 +765,35 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
                                     </div>
                                 )}
 
-                                {isFileSource && (
-                                    <form
-                                        onSubmit={addItem}
-                                        className="px-3 py-2.5 bg-gray-50/70 dark:bg-gray-800/60 border-t border-gray-200 dark:border-gray-700 flex flex-col sm:flex-row gap-2"
+                                <form
+                                    onSubmit={addItem}
+                                    className="px-3 py-2.5 bg-gray-50/70 dark:bg-gray-800/60 border-t border-gray-200 dark:border-gray-700 flex flex-col sm:flex-row gap-2"
+                                >
+                                    <input
+                                        type="text"
+                                        value={newItemText}
+                                        onChange={(e) => setNewItemText(e.target.value)}
+                                        placeholder="Nouvelle phrase ou expression…"
+                                        aria-label="Nouvelle phrase"
+                                        className="flex-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-2.5 py-1.5 text-xs text-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-primary/40 outline-none"
+                                    />
+                                    <input
+                                        type="text"
+                                        value={newItemTranslation}
+                                        onChange={(e) => setNewItemTranslation(e.target.value)}
+                                        placeholder="Traduction (optionnel)"
+                                        aria-label="Traduction optionnelle"
+                                        className="sm:w-44 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-2.5 py-1.5 text-xs text-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-primary/40 outline-none"
+                                    />
+                                    <button
+                                        type="submit"
+                                        disabled={!newItemText.trim()}
+                                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-primary text-white hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                                     >
-                                        <input
-                                            type="text"
-                                            value={newItemText}
-                                            onChange={(e) => setNewItemText(e.target.value)}
-                                            placeholder="Nouvelle phrase ou expression…"
-                                            aria-label="Nouvelle phrase"
-                                            className="flex-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-2.5 py-1.5 text-xs text-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-primary/40 outline-none"
-                                        />
-                                        <input
-                                            type="text"
-                                            value={newItemTranslation}
-                                            onChange={(e) => setNewItemTranslation(e.target.value)}
-                                            placeholder="Traduction (optionnel)"
-                                            aria-label="Traduction optionnelle"
-                                            className="sm:w-44 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-2.5 py-1.5 text-xs text-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-primary/40 outline-none"
-                                        />
-                                        <button
-                                            type="submit"
-                                            disabled={!newItemText.trim()}
-                                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-primary text-white hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-                                        >
-                                            <i className="fas fa-plus mr-1 text-[10px]" aria-hidden="true" />
-                                            Ajouter
-                                        </button>
-                                    </form>
-                                )}
+                                        <i className="fas fa-plus mr-1 text-[10px]" aria-hidden="true" />
+                                        Ajouter
+                                    </button>
+                                </form>
                             </>
                         )}
                     </div>

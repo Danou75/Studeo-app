@@ -217,4 +217,36 @@ describe('ShadowingVisualSetup — écran simplifié sans onglets de source', ()
         expect(screen.getByText('Il conto')).toBeInTheDocument();
         expect(screen.getByText('Un caffè')).toBeInTheDocument();
     });
+
+    it('étend l’édition (suppression, ajout, texte brut) aux autres sources comme un transcript', () => {
+        render(
+            <ShadowingVisualSetup
+                source={{
+                    type: 'transcript',
+                    rawText: '[00:05] Buongiorno!\n[00:10] Come stai?',
+                    label: 'Transcript',
+                }}
+                activeLang="it"
+                targetLangName="italien"
+                level="intermédiaire"
+                duration={10}
+                config={baseConfig}
+                availableVoices={[mockVoice]}
+                selectedVoice={mockVoice}
+                onSelectVoice={vi.fn()}
+                onBack={vi.fn()}
+                onLaunch={vi.fn()}
+            />,
+        );
+
+        expect(screen.getByRole('button', { name: /Éditer le texte/i })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Supprimer la phrase 1' }));
+        expect(screen.queryByText('Buongiorno!')).not.toBeInTheDocument();
+
+        fireEvent.change(screen.getByLabelText('Nouvelle phrase'), {
+            target: { value: 'Arrivederci!' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
+        expect(screen.getByText('Arrivederci!')).toBeInTheDocument();
+    });
 });

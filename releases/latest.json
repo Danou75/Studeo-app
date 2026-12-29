@@ -1,11 +1,11 @@
 {
-  "version": "3.4.1",
-  "notes": "Shadowing : source unique pour Classique et Visuel rapide, édition directe des phrases en Visuel rapide",
-  "pub_date": "2026-12-28T19:13:11Z",
+  "version": "3.4.2",
+  "notes": "Shadowing : introduction en Visuel rapide + édition des phrases étendue au mode Prononciation",
+  "pub_date": "2026-12-29T13:42:08Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRDFIVHpzbUFlVWFJTlVDKzF3ZnM5d0lBcjZJQ2RBSTZnZktHR2dNazJRZHBEcEdwSS9CNVNGbmsvVGRndzZwdUJTb1hlZWZaN1ZlcGRsNHZVSFptWTlRMWxLbzNkVXc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDg1MTc3CWZpbGU6U3R1ZGVvQXBwLmFwcC50YXIuZ3oKdTR3L0dpZ0ZYekpudFBKTHE0Snc0L3ZIc0NqUC9NazVnL2hJMnN3OWI3akNpcytzT3RPR1BJR0xXV1p4ZXJEM255blJTcnQzaU5VRmwvMkNQcWx4RFE9PQo=",
-      "url": "https://github.com/Danou75/Studeo-app/releases/download/v3.4.1/StudeoApp.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRDFIVHpzbUFlVVFqZVZLNkJKWjdBU3labTVwMTRoMmFzR01iV3RQVWJDamNkOUVkaDdkbml2MTBGMDB5dENtME56Tm9XTkpRV1BOOHU1NDIrQXhwNEpkZlBpaHdoTmc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTUxNzE4CWZpbGU6U3R1ZGVvQXBwLmFwcC50YXIuZ3oKd1o5NXhpeERJUkU4UWkvY3BKTkNGWFhsQmd0Y0lxS1BlVzQ2TWxNT3JMYlU2ZDJ4ZUtrbFF5ZEdCcFVXcDdCanF2UWR4czFRS3RvaVIxTW9xendpREE9PQo=",
+      "url": "https://github.com/Danou75/Studeo-app/releases/download/v3.4.2/StudeoApp.app.tar.gz"
     }
   }
 }

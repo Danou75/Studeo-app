@@ -395,6 +395,7 @@ export const ShadowingLabTab: React.FC<ShadowingLabTabProps> = ({
         return (
             <ShadowingVisualPlayer
                 phrases={visualSession.phrases}
+                introPhrase={visualSession.introPhrase}
                 initialPosition={visualPosition}
                 onPositionChange={setVisualPosition}
                 lang={activeLang}

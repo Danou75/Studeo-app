@@ -268,4 +268,53 @@ describe('useVisualShadowing', () => {
         unmount();
         expect(cancelMock).toHaveBeenCalled();
     });
+
+    it('lit l’introduction en une seule fois (×1, sans temps de réponse) puis enchaîne sur la phrase 0', () => {
+        const intro = { id: 'vp-intro', text: 'Ciao a tutti. Benvenuti.', included: true };
+        const { result } = renderHook(() =>
+            useVisualShadowing({
+                phrases: SAMPLE_PHRASES,
+                introPhrase: intro,
+                lang: 'it-IT',
+                voice: null,
+                rate: 1.0,
+                rhythm: 'normal',
+                repetitions: 3,
+                skipCountdown: true,
+            }),
+        );
+
+        act(() => result.current.start());
+        expect(result.current.isIntro).toBe(true);
+        expect(result.current.phraseIndex).toBe(-1);
+        expect(result.current.status).toBe('listen');
+        expect(spokenUtterances[0].text).toBe('Ciao a tutti. Benvenuti.');
+
+        // Fin de lecture de l'intro -> passe directement en listen sur la phrase 0 (pas de phase respond)
+        act(() => {
+            spokenUtterances[0].onstart?.(new Event('start'));
+            vi.advanceTimersByTime(1500);
+            spokenUtterances[0].onend?.(new Event('end'));
+        });
+
+        expect(result.current.isIntro).toBe(false);
+        expect(result.current.phraseIndex).toBe(0);
+        expect(result.current.status).toBe('listen');
+        expect(spokenUtterances[1].text).toBe('Avete un tavolo?');
+
+        // Précédent depuis phrase 0 revient à l'intro
+        act(() => result.current.previous());
+        expect(result.current.isIntro).toBe(true);
+        expect(result.current.phraseIndex).toBe(-1);
+
+        // Suivant depuis l'intro repasse à la phrase 0
+        act(() => result.current.next());
+        expect(result.current.isIntro).toBe(false);
+        expect(result.current.phraseIndex).toBe(0);
+
+        // restorePaused(-1) remet bien en pause sur l'intro
+        act(() => result.current.restorePaused({ phraseIndex: -1, elapsedSessionMs: 500 }));
+        expect(result.current.status).toBe('paused');
+        expect(result.current.isIntro).toBe(true);
+    });
 });

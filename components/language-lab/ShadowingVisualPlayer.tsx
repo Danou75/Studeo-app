@@ -11,6 +11,7 @@ export interface VisualPlayerPosition {
 
 interface ShadowingVisualPlayerProps {
     phrases: VisualPhraseItem[];
+    introPhrase?: VisualPhraseItem | null;
     startIndex?: number;
     initialPosition?: VisualPlayerPosition | null;
     onPositionChange?: (pos: VisualPlayerPosition) => void;
@@ -41,7 +42,8 @@ export function sortVoicesLocalFirst(voices: SpeechSynthesisVoice[]): SpeechSynt
 
 export const ShadowingVisualPlayer: React.FC<ShadowingVisualPlayerProps> = ({
     phrases,
-    startIndex = 0,
+    introPhrase = null,
+    startIndex,
     initialPosition,
     onPositionChange,
     lang,
@@ -58,6 +60,7 @@ export const ShadowingVisualPlayer: React.FC<ShadowingVisualPlayerProps> = ({
 }) => {
     const engine = useVisualShadowing({
         phrases,
+        introPhrase,
         lang,
         voice: selectedVoice,
         rate,
@@ -117,9 +120,9 @@ export const ShadowingVisualPlayer: React.FC<ShadowingVisualPlayerProps> = ({
 
     const sortedVoices = sortVoicesLocalFirst(availableVoices);
     const progressPct =
-        engine.totalPhrases > 0
-            ? Math.round(((engine.phraseIndex + 1) / engine.totalPhrases) * 100)
-            : 0;
+        engine.isIntro || engine.totalPhrases <= 0
+            ? 0
+            : Math.round(((engine.phraseIndex + 1) / engine.totalPhrases) * 100);
 
     // ── Écran de fin ──────────────────────────────────────────────────────────
     if (engine.status === 'finished') {
@@ -270,7 +273,7 @@ export const ShadowingVisualPlayer: React.FC<ShadowingVisualPlayerProps> = ({
                     </div>
 
                     <span className="text-xs font-bold tabular-nums text-gray-500 dark:text-gray-400">
-                        {engine.phraseIndex + 1}/{engine.totalPhrases}
+                        {engine.isIntro ? 'Intro' : `${engine.phraseIndex + 1}/${engine.totalPhrases}`}
                     </span>
                 </div>
 
@@ -300,7 +303,13 @@ export const ShadowingVisualPlayer: React.FC<ShadowingVisualPlayerProps> = ({
                     <div className="w-full max-w-2xl space-y-6">
                         {/* Indicateur d'état */}
                         <div className="flex items-center justify-center gap-2">
-                            {isListen && (
+                            {isListen && engine.isIntro && (
+                                <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-extrabold uppercase tracking-wider">
+                                    <i className="fas fa-book-open" aria-hidden="true" />
+                                    Introduction
+                                </span>
+                            )}
+                            {isListen && !engine.isIntro && (
                                 <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-sky-500/15 text-sky-700 dark:text-sky-300 text-xs font-extrabold uppercase tracking-wider">
                                     <i className="fas fa-volume-up" aria-hidden="true" />
                                     Écoutez
@@ -393,22 +402,24 @@ export const ShadowingVisualPlayer: React.FC<ShadowingVisualPlayerProps> = ({
                             )}
                         </div>
 
-                        {/* Points de répétition */}
-                        <div
-                            className="flex items-center justify-center gap-2"
-                            aria-label={`Répétition ${engine.repetitionIndex + 1} sur ${repetitions}`}
-                        >
-                            {Array.from({ length: repetitions }, (_, idx) => (
-                                <span
-                                    key={idx}
-                                    className={`w-2.5 h-2.5 rounded-full transition-colors motion-reduce:transition-none ${
-                                        idx <= engine.repetitionIndex
-                                            ? 'bg-primary'
-                                            : 'bg-gray-300 dark:bg-gray-600'
-                                    }`}
-                                />
-                            ))}
-                        </div>
+                        {/* Points de répétition (masqués pendant l'introduction) */}
+                        {!engine.isIntro && (
+                            <div
+                                className="flex items-center justify-center gap-2"
+                                aria-label={`Répétition ${engine.repetitionIndex + 1} sur ${repetitions}`}
+                            >
+                                {Array.from({ length: repetitions }, (_, idx) => (
+                                    <span
+                                        key={idx}
+                                        className={`w-2.5 h-2.5 rounded-full transition-colors motion-reduce:transition-none ${
+                                            idx <= engine.repetitionIndex
+                                                ? 'bg-primary'
+                                                : 'bg-gray-300 dark:bg-gray-600'
+                                        }`}
+                                    />
+                                ))}
+                            </div>
+                        )}
                     </div>
                 )}
             </div>

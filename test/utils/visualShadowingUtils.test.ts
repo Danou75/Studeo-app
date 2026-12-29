@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
     MAX_VISUAL_PHRASES,
     VISUAL_RATE_PRESETS,
+    buildVisualIntroAndExercises,
     parseVisualTranscript,
     parseVisualList,
     parseVisualJson,
@@ -273,5 +274,47 @@ describe('visualShadowingUtils — isMultilineInput & snapVisualRate', () => {
         expect(snapVisualRate(0.90)).toBe(VISUAL_RATE_PRESETS.normal);
         expect(snapVisualRate(1.05)).toBe(VISUAL_RATE_PRESETS.fast);
         expect(snapVisualRate(1.20)).toBe(VISUAL_RATE_PRESETS.fast);
+    });
+});
+
+describe('visualShadowingUtils — buildVisualIntroAndExercises', () => {
+    const items = [
+        { id: 'vp-0', text: 'Ciao a tutti.', translation: 'Salut à tous.', included: true },
+        { id: 'vp-1', text: 'Benvenuti.', translation: 'Bienvenue.', included: true },
+        { id: 'vp-2', text: 'Ignorée.', included: false },
+        { id: 'vp-3', text: 'Avete un tavolo?', translation: 'Avez-vous une table ?', included: true },
+    ];
+
+    it('retourne introPhrase=null quand introEndIndex < 0', () => {
+        const res = buildVisualIntroAndExercises(items, -1);
+        expect(res.introPhrase).toBeNull();
+        expect(res.exercisePhrases).toHaveLength(4);
+    });
+
+    it('regroupe les lignes cochées 0..introEndIndex en une seule phrase d’intro et garde la suite', () => {
+        const res = buildVisualIntroAndExercises(items, 2);
+        expect(res.introPhrase).toEqual({
+            id: 'vp-intro',
+            text: 'Ciao a tutti. Benvenuti.',
+            translation: 'Salut à tous. Bienvenue.',
+            included: true,
+        });
+        expect(res.exercisePhrases.map((i) => i.id)).toEqual(['vp-3']);
+    });
+
+    it('ajoute uniquement le temps de lecture (1×, 0 s de réponse) de l’intro dans estimateVisualSessionSeconds', () => {
+        const exercises = [items[3]];
+        const withoutIntro = estimateVisualSessionSeconds(exercises, {
+            rate: 0.85,
+            rhythm: 'normal',
+            repetitions: 2,
+        });
+        const withIntro = estimateVisualSessionSeconds(exercises, {
+            rate: 0.85,
+            rhythm: 'normal',
+            repetitions: 2,
+            introText: 'Ciao a tutti. Benvenuti.',
+        });
+        expect(withIntro).toBeGreaterThan(withoutIntro);
     });
 });

@@ -1,10 +1,12 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { PronunciationSourcePanel } from '../../components/language-lab/PronunciationSourcePanel';
+import { useLabDraftStore } from '../../stores/useLabDraftStore';
 import type { UsePronunciationSourceReturn } from '../../components/language-lab/hooks/usePronunciationSource';
 import type { UserFacingError } from '../../services/aiErrorMessages';
 
 const makeSource = (overrides: Partial<UsePronunciationSourceReturn> = {}): UsePronunciationSourceReturn => ({
+    activeLang: 'en-US',
     tab: 'file',
     setTab: vi.fn(),
     file: null,
@@ -19,6 +21,7 @@ const makeSource = (overrides: Partial<UsePronunciationSourceReturn> = {}): UseP
     truncated: false,
     openFilePicker: vi.fn(),
     removeSource: vi.fn(),
+    loadSavedSource: vi.fn(),
     clearAll: vi.fn(),
     ...overrides,
 });
@@ -32,6 +35,10 @@ const renderPanel = (
 );
 
 describe('PronunciationSourcePanel (C8/D3)', () => {
+    beforeEach(() => {
+        useLabDraftStore.getState().resetAll();
+    });
+
     it('affiche les trois onglets Fichier .md / Transcript / JSON', () => {
         renderPanel(makeSource());
 
@@ -163,5 +170,51 @@ describe('PronunciationSourcePanel (C8/D3)', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Tout retirer' }));
         expect(clearAll).toHaveBeenCalledTimes(1);
+    });
+
+    it('permet de supprimer, ajouter, éditer en texte brut et réinitialiser les phrases avant lancement', () => {
+        const onAction = vi.fn();
+        const payload = {
+            kind: 'md' as const,
+            label: 'notes.md',
+            text: 'First sentence.\nSecond sentence.',
+            rawText: 'First sentence.\nSecond sentence.',
+            truncated: false,
+        };
+        renderPanel(makeSource({ tab: 'file', payload }), onAction);
+
+        expect(screen.getByText('First sentence.')).toBeInTheDocument();
+        expect(screen.getByText('Second sentence.')).toBeInTheDocument();
+
+        // Supprimer la première phrase
+        fireEvent.click(screen.getByRole('button', { name: 'Supprimer la phrase 1' }));
+        expect(screen.queryByText('First sentence.')).not.toBeInTheDocument();
+
+        // Ajouter une nouvelle phrase
+        fireEvent.change(screen.getByLabelText('Nouvelle phrase'), {
+            target: { value: 'Third sentence.' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
+        expect(screen.getByText('Third sentence.')).toBeInTheDocument();
+
+        // Lancer "Utiliser les phrases telles quelles" -> envoie les phrases éditées
+        fireEvent.click(screen.getByRole('button', { name: /Utiliser les phrases telles quelles/ }));
+        expect(onAction).toHaveBeenCalledTimes(1);
+        expect(onAction.mock.calls[0][0]).toBe('as-is');
+        expect(onAction.mock.calls[0][1].editedItems.map((i: any) => i.text)).toEqual([
+            'Second sentence.',
+            'Third sentence.',
+        ]);
+
+        // Éditer en texte brut puis réinitialiser
+        fireEvent.click(screen.getByRole('button', { name: /Éditer le texte/i }));
+        fireEvent.change(screen.getByLabelText('Contenu éditable du fichier'), {
+            target: { value: 'Custom line.' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Appliquer' }));
+        expect(screen.getByText('Custom line.')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Réinitialiser' }));
+        expect(screen.getByText('First sentence.')).toBeInTheDocument();
     });
 });

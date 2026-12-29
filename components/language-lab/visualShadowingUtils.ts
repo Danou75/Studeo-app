@@ -430,16 +430,54 @@ export function computeResponseSeconds(speechSec: number, rhythm: VisualRhythm):
 }
 
 /**
+ * Regroupe les lignes d'introduction (0..introEndIndex) en une seule phrase
+ * lue d'un seul tenant, et retourne le reste comme phrases d'exercice.
+ */
+export function buildVisualIntroAndExercises(
+    items: VisualPhraseItem[],
+    introEndIndex: number,
+): { introPhrase: VisualPhraseItem | null; exercisePhrases: VisualPhraseItem[] } {
+    if (introEndIndex < 0 || items.length === 0) {
+        return { introPhrase: null, exercisePhrases: items };
+    }
+
+    const clampedEnd = Math.min(introEndIndex, items.length - 1);
+    const introSlice = items.slice(0, clampedEnd + 1).filter((i) => i.included);
+    const exercisePhrases = items.slice(clampedEnd + 1);
+
+    if (introSlice.length === 0) {
+        return { introPhrase: null, exercisePhrases };
+    }
+
+    const translations = introSlice
+        .map((i) => i.translation?.trim())
+        .filter((t): t is string => Boolean(t));
+
+    const introPhrase: VisualPhraseItem = {
+        id: 'vp-intro',
+        text: introSlice.map((i) => i.text.trim()).join(' '),
+        translation: translations.length > 0 ? translations.join(' ') : undefined,
+        included: true,
+    };
+
+    return { introPhrase, exercisePhrases };
+}
+
+/**
  * Estime la durée totale de la séance (en secondes) pour les phrases retenues.
  */
 export function estimateVisualSessionSeconds(
     items: VisualPhraseItem[],
-    opts: { rate: number; rhythm: VisualRhythm; repetitions: number },
+    opts: { rate: number; rhythm: VisualRhythm; repetitions: number; introText?: string },
 ): number {
     const active = items.filter((i) => i.included);
-    if (active.length === 0) return 0;
+    const hasIntro = Boolean(opts.introText && opts.introText.trim().length > 0);
+    if (active.length === 0 && !hasIntro) return 0;
 
     let total = 3; // décompte 3-2-1
+    if (hasIntro && opts.introText) {
+        total += estimatePhraseSpeechSeconds(opts.introText, opts.rate);
+    }
     for (const item of active) {
         const speech = estimatePhraseSpeechSeconds(item.text, opts.rate);
         const response = computeResponseSeconds(speech, opts.rhythm);

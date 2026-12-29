@@ -339,7 +339,7 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
         }
 
         // Validation du contenu importé : SOURCE_EMPTY / SOURCE_TOO_SHORT (§2.6, C12)
-        if (mode !== 'native') {
+        if (mode !== 'native' && (!payload.editedItems || payload.editedItems.length === 0)) {
             const sourceText = (payload.text || '').trim();
             const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
             if (sourceText.length === 0) {
@@ -357,6 +357,17 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
         try {
             // « Utiliser les phrases telles quelles » — pas d'IA (D6)
             if (mode === 'as-is') {
+                if (payload.editedItems && payload.editedItems.length > 0) {
+                    writeDraft(
+                        'challenges',
+                        payload.editedItems.map((item) => ({
+                            text: item.text,
+                            translation: item.translation,
+                            difficulty: undefined,
+                        })),
+                    );
+                    return;
+                }
                 const { phrases, ignored } = splitIntoSentencesDetailed(payload.text);
                 writeDraft('challenges', phrases.map((p) => ({ text: p, difficulty: undefined })));
                 if (ignored > 0) {
@@ -372,7 +383,19 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
             if (mode === 'native') {
                 if (payload.kind === 'shadowing-native') {
                     const phrases = (payload.json as any)?.phrases || [];
-                    writeDraft('challenges', mapShadowingPhrasesToChallenges(phrases));
+                    const mapped = mapShadowingPhrasesToChallenges(phrases);
+                    if (payload.editedItems) {
+                        const byText = new Map(mapped.map((c) => [c.text, c]));
+                        writeDraft(
+                            'challenges',
+                            payload.editedItems.map((item) => byText.get(item.text) ?? {
+                                text: item.text,
+                                translation: item.translation,
+                            }),
+                        );
+                    } else {
+                        writeDraft('challenges', mapped);
+                    }
                 } else if (payload.kind === 'coach-native') {
                     const data = payload.json as any;
                     const arr: any[] = Array.isArray(data.content) ? data.content : (data.challenges || []);
@@ -389,7 +412,18 @@ export const usePronunciationCoach = ({ activeLang, config, showToast }: UsePron
                         speaker: c.speaker ?? (isDialogue ? (i % 2 === 0 ? 'A' : 'B') : undefined),
                         role: c.role ?? (isDialogue ? (i % 2 === 0 ? 'user' : 'ai') : undefined),
                     }));
-                    writeDraft('challenges', challenges);
+                    if (payload.editedItems && !isDialogue) {
+                        const byText = new Map(challenges.map((c) => [c.text, c]));
+                        writeDraft(
+                            'challenges',
+                            payload.editedItems.map((item) => byText.get(item.text) ?? {
+                                text: item.text,
+                                translation: item.translation,
+                            }),
+                        );
+                    } else {
+                        writeDraft('challenges', challenges);
+                    }
                     if (isDialogue) writeDraft('type', 'dialogue');
                 }
                 return;

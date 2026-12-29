@@ -1,11 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
     UsePronunciationSourceReturn,
     SourcePayload,
     SourceTab,
 } from './hooks/usePronunciationSource';
-import { JsonKind } from './sourceImportUtils';
+import { JsonKind, SOURCE_IMPORT_MAX_CHARS } from './sourceImportUtils';
+import {
+    VisualPhraseItem,
+    parseVisualList,
+    prepareFromLabSource,
+} from './visualShadowingUtils';
+import { EditablePhraseList } from './EditablePhraseList';
 import { CoachErrorBanner } from './CoachErrorBanner';
+import { useDraftState } from '../../hooks/useDraftState';
+import { draftKey } from '../../stores/useLabDraftStore';
 import type { SavedSourceContent } from '../../types';
 
 interface PronunciationSourcePanelProps {
@@ -33,8 +41,125 @@ export const PronunciationSourcePanel: React.FC<PronunciationSourcePanelProps> =
     onSaveSource,
     savedSources = [],
 }) => {
-    const { tab, setTab, file, transcript, json, importError, clearImportError, payload, isNative, charCount, openFilePicker, removeSource, loadSavedSource, clearAll } = source;
+    const { activeLang = 'default', tab, setTab, file, transcript, json, importError, clearImportError, payload, isNative, charCount, openFilePicker, removeSource, loadSavedSource, clearAll } = source;
     const [justSaved, setJustSaved] = useState(false);
+
+    const k = (field: string) => draftKey('coach', activeLang, `source_${field}`);
+    const [excludedIds, setExcludedIds] = useDraftState<string[]>(k('excludedIds'), []);
+    const [lastSourceKey, setLastSourceKey] = useDraftState<string>(k('lastSourceKey'), '');
+    const [editedItems, setEditedItems] = useDraftState<VisualPhraseItem[] | null>(k('editedItems'), null);
+    const [editedSourceKey, setEditedSourceKey] = useDraftState<string>(k('editedSourceKey'), '');
+    const customItemSeqRef = useRef(0);
+
+    const currentSourceKey = useMemo(() => {
+        if (!payload) return '';
+        if (payload.json !== undefined) {
+            return `json|${payload.label}|${JSON.stringify(payload.json)}`;
+        }
+        return `${payload.kind}|${payload.label}|${payload.rawText ?? payload.text}`;
+    }, [payload]);
+
+    useEffect(() => {
+        if (lastSourceKey && lastSourceKey !== currentSourceKey) {
+            setExcludedIds([]);
+            setEditedItems(null);
+            setEditedSourceKey('');
+        }
+        if (lastSourceKey !== currentSourceKey) {
+            setLastSourceKey(currentSourceKey);
+        }
+    }, [currentSourceKey, lastSourceKey, setExcludedIds, setEditedItems, setEditedSourceKey, setLastSourceKey]);
+
+    const hasEdits = Boolean(payload) && editedSourceKey === currentSourceKey && editedItems !== null;
+
+    const previewItems = useMemo(() => {
+        if (!payload) return [];
+        if (hasEdits && editedItems) return editedItems;
+        if (tab === 'file') {
+            return prepareFromLabSource({
+                type: 'file',
+                rawText: payload.rawText ?? payload.text,
+                label: payload.label,
+            }).items;
+        }
+        if (tab === 'transcript') {
+            return prepareFromLabSource({
+                type: 'transcript',
+                rawText: payload.rawText ?? payload.text,
+                label: payload.label,
+            }).items;
+        }
+        return prepareFromLabSource({
+            type: 'json',
+            jsonData: payload.json,
+            rawText: payload.text,
+            label: payload.label,
+            targetLang: activeLang,
+        }).items;
+    }, [payload, hasEdits, editedItems, tab, activeLang]);
+
+    const excludedSet = useMemo(() => new Set(excludedIds), [excludedIds]);
+    const includedItems = useMemo(
+        () => previewItems.filter((item) => !excludedSet.has(item.id)),
+        [previewItems, excludedSet],
+    );
+    const hasPreview = previewItems.length > 0 || hasEdits;
+    const canLaunch = !hasPreview || includedItems.length > 0;
+
+    const handleDeleteItem = (id: string) => {
+        const base = hasEdits && editedItems ? editedItems : previewItems;
+        setEditedItems(base.filter((i) => i.id !== id));
+        setEditedSourceKey(currentSourceKey);
+        if (excludedSet.has(id)) {
+            setExcludedIds(excludedIds.filter((x) => x !== id));
+        }
+    };
+
+    const handleAddItem = (text: string, translation?: string) => {
+        customItemSeqRef.current += 1;
+        const base = hasEdits && editedItems ? editedItems : previewItems;
+        const nextItem: VisualPhraseItem = {
+            id: `cp-custom-${Date.now()}-${customItemSeqRef.current}`,
+            text,
+            translation,
+            included: true,
+        };
+        setEditedItems([...base, nextItem]);
+        setEditedSourceKey(currentSourceKey);
+    };
+
+    const handleApplyRawText = (rawText: string) => {
+        const result = parseVisualList(rawText);
+        setEditedItems(result.items);
+        setEditedSourceKey(currentSourceKey);
+        setExcludedIds([]);
+    };
+
+    const handleResetEdits = () => {
+        setEditedItems(null);
+        setEditedSourceKey('');
+        setExcludedIds([]);
+    };
+
+    const buildEffectivePayload = (mode: 'native' | 'ai' | 'as-is'): SourcePayload | null => {
+        if (!payload) return null;
+        const hasFilterOrEdit = hasEdits || excludedIds.length > 0;
+        if (!hasFilterOrEdit) return payload;
+
+        if (mode === 'ai') {
+            const joined = includedItems.map((i) => i.text).join('\n');
+            return {
+                ...payload,
+                text: joined,
+                truncated: joined.length > SOURCE_IMPORT_MAX_CHARS,
+            };
+        }
+
+        return {
+            ...payload,
+            editedItems: includedItems.map((i) => ({ ...i, included: true })),
+        };
+    };
 
     useEffect(() => {
         setJustSaved(false);
@@ -164,9 +289,22 @@ export const PronunciationSourcePanel: React.FC<PronunciationSourcePanelProps> =
                 </div>
             )}
 
-            {/* Actions selon la source */}
+            {/* Aperçu éditable et actions selon la source */}
             {payload && (
-                <div className="pt-3 border-t border-gray-200 dark:border-gray-800 space-y-2">
+                <div className="pt-3 border-t border-gray-200 dark:border-gray-800 space-y-3">
+                    {(previewItems.length > 0 || hasEdits) && (
+                        <EditablePhraseList
+                            items={previewItems}
+                            excludedIds={excludedIds}
+                            onChangeExcludedIds={setExcludedIds}
+                            hasEdits={hasEdits}
+                            onDeleteItem={handleDeleteItem}
+                            onAddItem={handleAddItem}
+                            onApplyRawText={handleApplyRawText}
+                            onResetEdits={handleResetEdits}
+                        />
+                    )}
+
                     {/* Avertissement de troncature (D11) */}
                     {payload.truncated && payload.kind !== 'coach-native' && payload.kind !== 'shadowing-native' && (
                         <div className="rounded-lg border border-orange-200 dark:border-orange-900/50 bg-orange-50 dark:bg-orange-900/20 p-2">
@@ -180,8 +318,11 @@ export const PronunciationSourcePanel: React.FC<PronunciationSourcePanelProps> =
                     <div className="flex flex-col sm:flex-row gap-2">
                         {isNative ? (
                             <button
-                                onClick={() => onAction('native', payload)}
-                                disabled={isGenerating}
+                                onClick={() => {
+                                    const nextPayload = buildEffectivePayload('native');
+                                    if (nextPayload) onAction('native', nextPayload);
+                                }}
+                                disabled={isGenerating || !canLaunch}
                                 className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 dark:bg-emerald-500 text-white rounded-lg font-medium hover:bg-emerald-700 dark:hover:bg-emerald-600 disabled:opacity-60"
                             >
                                 Charger directement — pas d'IA nécessaire
@@ -189,15 +330,21 @@ export const PronunciationSourcePanel: React.FC<PronunciationSourcePanelProps> =
                         ) : (
                             <>
                                 <button
-                                    onClick={() => onAction('ai', payload)}
-                                    disabled={isGenerating}
+                                    onClick={() => {
+                                        const nextPayload = buildEffectivePayload('ai');
+                                        if (nextPayload) onAction('ai', nextPayload);
+                                    }}
+                                    disabled={isGenerating || !canLaunch}
                                     className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-white rounded-lg font-medium hover:bg-primary/90 disabled:opacity-60"
                                 >
                                     Générer 10 défis depuis ce contenu
                                 </button>
                                 <button
-                                    onClick={() => onAction('as-is', payload)}
-                                    disabled={isGenerating}
+                                    onClick={() => {
+                                        const nextPayload = buildEffectivePayload('as-is');
+                                        if (nextPayload) onAction('as-is', nextPayload);
+                                    }}
+                                    disabled={isGenerating || !canLaunch}
                                     className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 border border-gray-300 dark:border-gray-700 rounded-lg text-gray-700 dark:text-gray-300 bg-gray-50 dark:bg-gray-900/50 hover:bg-gray-100 dark:hover:bg-gray-900 disabled:opacity-60"
                                 >
                                     Utiliser les phrases telles quelles

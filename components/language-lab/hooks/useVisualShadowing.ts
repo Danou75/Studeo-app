@@ -16,6 +16,7 @@ export type VisualShadowingStatus =
 
 export interface UseVisualShadowingOptions {
     phrases: VisualPhraseItem[];
+    introPhrase?: VisualPhraseItem | null;
     lang: string;
     voice: SpeechSynthesisVoice | null;
     rate: number;
@@ -29,6 +30,7 @@ export interface UseVisualShadowingReturn {
     status: VisualShadowingStatus;
     countdownValue: number;
     phraseIndex: number;
+    isIntro: boolean;
     repetitionIndex: number;
     totalPhrases: number;
     currentPhrase: VisualPhraseItem | null;
@@ -64,6 +66,7 @@ export function useVisualShadowing(
 ): UseVisualShadowingReturn {
     const {
         phrases,
+        introPhrase = null,
         lang,
         voice,
         rate,
@@ -80,7 +83,7 @@ export function useVisualShadowing(
 
     const [status, setStatus] = useState<VisualShadowingStatus>('idle');
     const [countdownValue, setCountdownValue] = useState(COUNTDOWN_SECONDS);
-    const [phraseIndex, setPhraseIndex] = useState(0);
+    const [phraseIndex, setPhraseIndex] = useState(introPhrase ? -1 : 0);
     const [repetitionIndex, setRepetitionIndex] = useState(0);
     const [responseRemainingMs, setResponseRemainingMs] = useState(0);
     const [responseTotalMs, setResponseTotalMs] = useState(0);
@@ -95,13 +98,14 @@ export function useVisualShadowing(
     // Refs pour lire les réglages à jour dans les rappels asynchrones
     const configRef = useRef({
         activePhrases,
+        introPhrase,
         lang,
         voice,
         rate,
         rhythm,
         repetitions,
     });
-    configRef.current = { activePhrases, lang, voice, rate, rhythm, repetitions };
+    configRef.current = { activePhrases, introPhrase, lang, voice, rate, rhythm, repetitions };
 
     const stateRef = useRef({ status, phraseIndex, repetitionIndex });
     stateRef.current = { status, phraseIndex, repetitionIndex };
@@ -189,8 +193,49 @@ export function useVisualShadowing(
     const runListen = useCallback(
         (pIdx: number, repIdx: number, myCycleId: number) => {
             if (cycleIdRef.current !== myCycleId) return;
-            const { activePhrases: list, lang: targetLang, voice: targetVoice, rate: speechRate, rhythm: targetRhythm } =
-                configRef.current;
+            const {
+                activePhrases: list,
+                introPhrase: intro,
+                lang: targetLang,
+                voice: targetVoice,
+                rate: speechRate,
+                rhythm: targetRhythm,
+            } = configRef.current;
+
+            if (pIdx === -1) {
+                if (!intro) {
+                    if (list.length === 0) {
+                        setStatus('finished');
+                    } else {
+                        runListenRef.current(0, 0, myCycleId);
+                    }
+                    return;
+                }
+
+                clearAllTimers();
+                setStatus('listen');
+                setPhraseIndex(-1);
+                setRepetitionIndex(0);
+                setResponseRemainingMs(0);
+
+                wordSync.speak(intro.text, {
+                    lang: targetLang,
+                    rate: speechRate,
+                    voice: targetVoice,
+                    onFinish: (actualDurationSec) => {
+                        if (cycleIdRef.current !== myCycleId) return;
+                        const listenMs = Math.round(actualDurationSec * 1000);
+                        setElapsedSessionMs((prev) => prev + listenMs);
+                        if (list.length > 0) {
+                            runListenRef.current(0, 0, myCycleId);
+                        } else {
+                            setStatus('finished');
+                        }
+                    },
+                });
+                return;
+            }
+
             const phrase = list[pIdx];
             if (!phrase) {
                 setStatus('finished');
@@ -224,11 +269,16 @@ export function useVisualShadowing(
     runListenRef.current = runListen;
 
     const start = useCallback(
-        (startIndex = 0) => {
-            const list = configRef.current.activePhrases;
-            if (list.length === 0) return;
+        (startIndex?: number) => {
+            const { activePhrases: list, introPhrase: intro } = configRef.current;
+            if (list.length === 0 && !intro) return;
 
-            const clampedIdx = Math.max(0, Math.min(startIndex, list.length - 1));
+            const clampedIdx =
+                typeof startIndex === 'number' && startIndex >= 0 && list.length > 0
+                    ? Math.min(startIndex, list.length - 1)
+                    : intro
+                    ? -1
+                    : 0;
             const myCycleId = cycleIdRef.current + 1;
             cycleIdRef.current = myCycleId;
             clearAllTimers();
@@ -315,7 +365,8 @@ export function useVisualShadowing(
     }, [clearAllTimers, runListen, wordSync]);
 
     const previous = useCallback(() => {
-        const prevIdx = Math.max(0, stateRef.current.phraseIndex - 1);
+        const minIdx = configRef.current.introPhrase ? -1 : 0;
+        const prevIdx = Math.max(minIdx, stateRef.current.phraseIndex - 1);
         const wasPaused = stateRef.current.status === 'paused';
 
         const myCycleId = cycleIdRef.current + 1;
@@ -333,7 +384,8 @@ export function useVisualShadowing(
     }, [clearAllTimers, runListen, wordSync]);
 
     const replay = useCallback(() => {
-        if (configRef.current.activePhrases.length === 0) return;
+        const { activePhrases: list, introPhrase: intro } = configRef.current;
+        if (list.length === 0 && !intro) return;
         const myCycleId = cycleIdRef.current + 1;
         cycleIdRef.current = myCycleId;
         runListen(stateRef.current.phraseIndex, stateRef.current.repetitionIndex, myCycleId);
@@ -351,19 +403,24 @@ export function useVisualShadowing(
 
     const restorePaused = useCallback(
         (pos: { phraseIndex: number; repetitionIndex?: number; elapsedSessionMs?: number }) => {
-            const list = configRef.current.activePhrases;
-            if (list.length === 0) {
+            const { activePhrases: list, introPhrase: intro } = configRef.current;
+            if (list.length === 0 && !intro) {
                 setStatus('finished');
                 return;
             }
             cycleIdRef.current += 1;
             clearAllTimers();
             wordSync.stop();
-            const clampedIdx = Math.max(0, Math.min(pos.phraseIndex, list.length - 1));
-            const clampedRep = Math.max(
-                0,
-                Math.min(pos.repetitionIndex ?? 0, configRef.current.repetitions - 1),
-            );
+            const clampedIdx =
+                pos.phraseIndex === -1 && intro
+                    ? -1
+                    : list.length > 0
+                    ? Math.max(0, Math.min(pos.phraseIndex, list.length - 1))
+                    : -1;
+            const clampedRep =
+                clampedIdx === -1
+                    ? 0
+                    : Math.max(0, Math.min(pos.repetitionIndex ?? 0, configRef.current.repetitions - 1));
             setPhraseIndex(clampedIdx);
             setRepetitionIndex(clampedRep);
             setResponseRemainingMs(0);
@@ -408,12 +465,14 @@ export function useVisualShadowing(
         };
     }, [clearAllTimers, releaseWakeLock]);
 
-    const currentPhrase = activePhrases[phraseIndex] || null;
+    const isIntro = phraseIndex === -1 && Boolean(introPhrase);
+    const currentPhrase = isIntro ? introPhrase : activePhrases[phraseIndex] || null;
 
     return {
         status,
         countdownValue,
         phraseIndex,
+        isIntro,
         repetitionIndex,
         totalPhrases: activePhrases.length,
         currentPhrase,

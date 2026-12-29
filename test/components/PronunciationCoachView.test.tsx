@@ -105,4 +105,35 @@ describe('PronunciationCoachView (E, F, H)', () => {
 
         expect(screen.getByText(/2 au total/)).toBeInTheDocument();
     });
+
+    it('permet d’éditer la liste des défis en session active via « Éditer la liste »', () => {
+        const setPronunciationChallenges = vi.fn();
+        render(
+            <PronunciationCoachView
+                {...baseProps()}
+                pronunciationChallenges={[
+                    { text: 'Hello world', difficulty: 'easy', phonetic: '/həˈloʊ/' },
+                    { text: 'How are you?', difficulty: 'medium' },
+                ]}
+                setPronunciationChallenges={setPronunciationChallenges}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: /Éditer la liste/i }));
+        expect(screen.getByText('Hello world')).toBeInTheDocument();
+        expect(screen.getByText('How are you?')).toBeInTheDocument();
+
+        // Supprimer la 2e phrase et en ajouter une nouvelle
+        fireEvent.click(screen.getByRole('button', { name: 'Supprimer la phrase 2' }));
+        fireEvent.change(screen.getByLabelText('Nouvelle phrase'), {
+            target: { value: 'Good morning!' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Appliquer à la session' }));
+        expect(setPronunciationChallenges).toHaveBeenCalledWith([
+            { text: 'Hello world', difficulty: 'easy', phonetic: '/həˈloʊ/', translation: undefined },
+            { text: 'Good morning!', translation: undefined },
+        ]);
+    });
 });

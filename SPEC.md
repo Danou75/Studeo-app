@@ -163,6 +163,6 @@ La requête IA et la lecture de la réponse sont sorties de `useShadowingMode.ge
 
 ### G. Livraison
 - [x] **GO #1 avant tout déploiement**
-- [ ] Commit, push, contrôle Vercel et PWA
-- [ ] **GO #2 avant la release Tauri**
-- [ ] Release Tauri et test de mise à jour
+- [x] Commit, push, contrôle Vercel et PWA
+- [x] **GO #2 avant la release Tauri**
+- [x] Release Tauri et test de mise à jour

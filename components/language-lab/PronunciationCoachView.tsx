@@ -9,6 +9,8 @@ import { useDialogueVoices } from './hooks/useDialogueVoices';
 import { useSilenceAutoStop } from './hooks/useSilenceAutoStop';
 import { usePronunciationShortcuts } from './hooks/usePronunciationShortcuts';
 import { ShortcutsHelp, KbdHint, ShortcutsScreen } from './ShortcutsHelp';
+import { EditablePhraseList } from './EditablePhraseList';
+import { VisualPhraseItem, parseVisualList } from './visualShadowingUtils';
 import { CoachErrorBanner } from './CoachErrorBanner';
 import { AutoAdvanceBar } from './AutoAdvanceBar';
 import { PronunciationRecap, PronunciationSessionResult } from './PronunciationRecap';
@@ -151,6 +153,12 @@ export const PronunciationCoachView: React.FC<PronunciationCoachViewProps> = ({
 
     const [attempt, setAttempt] = useDraftState<number>(draftKey('coach', activeLang, 'attempt'), 0);
     const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
+    const [isEditingList, setIsEditingList] = useState(false);
+    const [editItems, setEditItems] = useState<VisualPhraseItem[]>([]);
+    const [editInitialItems, setEditInitialItems] = useState<VisualPhraseItem[]>([]);
+    const [editExcludedIds, setEditExcludedIds] = useState<string[]>([]);
+    const [editHasChanges, setEditHasChanges] = useState(false);
+    const editSeqRef = useRef(0);
     const micBtnRef = useRef<HTMLButtonElement>(null);
     const nextBtnRef = useRef<HTMLButtonElement>(null);
     const aiContinueBtnRef = useRef<HTMLButtonElement>(null);
@@ -158,6 +166,59 @@ export const PronunciationCoachView: React.FC<PronunciationCoachViewProps> = ({
 
     const userSpeaker = dialoguePrefs.userSpeaker;
     const currentChallenge = pronunciationChallenges[currentChallengeIndex];
+
+    const openListEditor = () => {
+        stopListening();
+        const mapped: VisualPhraseItem[] = pronunciationChallenges.map((c, idx) => ({
+            id: `sess-${idx}`,
+            text: c.text,
+            translation: c.translation,
+            included: true,
+        }));
+        setEditItems(mapped);
+        setEditInitialItems(mapped);
+        setEditExcludedIds([]);
+        setEditHasChanges(false);
+        setIsEditingList(true);
+    };
+
+    const applyListEditor = () => {
+        const excludedSet = new Set(editExcludedIds);
+        const kept = editItems.filter((item) => !excludedSet.has(item.id));
+        if (kept.length === 0) return;
+
+        const byText = new Map<string, PronunciationChallenge>();
+        for (const c of pronunciationChallenges) {
+            if (!byText.has(c.text)) {
+                byText.set(c.text, c);
+            }
+        }
+
+        const nextChallenges: PronunciationChallenge[] = kept.map((item) => {
+            const existing = byText.get(item.text);
+            if (existing) {
+                return {
+                    ...existing,
+                    translation: item.translation ?? existing.translation,
+                };
+            }
+            return {
+                text: item.text,
+                translation: item.translation,
+            };
+        });
+
+        setPronunciationChallenges(nextChallenges);
+        setCurrentChallengeIndex((prev) => {
+            const idx = typeof prev === 'number' ? prev : 0;
+            return Math.min(idx, nextChallenges.length - 1);
+        });
+        setPronunciationResult(null);
+        clearNoSpeech?.();
+        resetTranscript();
+        setAttempt(0);
+        setIsEditingList(false);
+    };
     const currentSpeaker = currentChallenge?.speaker ?? (currentChallengeIndex % 2 === 0 ? 'A' : 'B');
     const isExerciseActive = pronunciationChallenges.length > 0 && !sessionFinished;
     const isAiTurn = Boolean(
@@ -394,7 +455,7 @@ export const PronunciationCoachView: React.FC<PronunciationCoachViewProps> = ({
     }
 
     usePronunciationShortcuts({
-        enabled: true,
+        enabled: !isEditingList,
         bindings: shortcutBindings,
     });
 
@@ -599,6 +660,16 @@ export const PronunciationCoachView: React.FC<PronunciationCoachViewProps> = ({
                             <span>Auto</span>
                         </label>
                         <div className="flex items-center gap-2">
+                            {pronunciationType === 'challenges' && !isEditingList && (
+                                <button
+                                    type="button"
+                                    onClick={openListEditor}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary/10 text-primary hover:bg-primary/20 text-xs font-semibold transition-colors"
+                                >
+                                    <i className="fas fa-pen text-[10px]" aria-hidden="true" />
+                                    Éditer la liste
+                                </button>
+                            )}
                             <ShortcutsHelp
                                 screen="exercise"
                                 isOpenExternal={shortcutsHelpOpen}
@@ -615,6 +686,64 @@ export const PronunciationCoachView: React.FC<PronunciationCoachViewProps> = ({
                         </div>
                     </div>
 
+                    {/* ÉDITION DE LA LISTE EN SESSION */}
+                    {isEditingList ? (
+                        <div className="w-full space-y-3">
+                            <EditablePhraseList
+                                items={editItems}
+                                excludedIds={editExcludedIds}
+                                onChangeExcludedIds={setEditExcludedIds}
+                                hasEdits={editHasChanges}
+                                onDeleteItem={(id) => {
+                                    setEditItems((prev) => prev.filter((i) => i.id !== id));
+                                    setEditExcludedIds((prev) => prev.filter((x) => x !== id));
+                                    setEditHasChanges(true);
+                                }}
+                                onAddItem={(text, translation) => {
+                                    editSeqRef.current += 1;
+                                    setEditItems((prev) => [
+                                        ...prev,
+                                        {
+                                            id: `sess-custom-${Date.now()}-${editSeqRef.current}`,
+                                            text,
+                                            translation,
+                                            included: true,
+                                        },
+                                    ]);
+                                    setEditHasChanges(true);
+                                }}
+                                onApplyRawText={(rawText) => {
+                                    const res = parseVisualList(rawText);
+                                    setEditItems(res.items);
+                                    setEditExcludedIds([]);
+                                    setEditHasChanges(true);
+                                }}
+                                onResetEdits={() => {
+                                    setEditItems(editInitialItems);
+                                    setEditExcludedIds([]);
+                                    setEditHasChanges(false);
+                                }}
+                            />
+                            <div className="flex items-center justify-end gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setIsEditingList(false)}
+                                    className="px-4 py-2 rounded-xl text-xs font-semibold text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800"
+                                >
+                                    Annuler
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={editItems.filter((i) => !editExcludedIds.includes(i.id)).length === 0}
+                                    onClick={applyListEditor}
+                                    className="px-4 py-2 rounded-xl text-xs font-bold bg-primary text-white hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                                >
+                                    Appliquer à la session
+                                </button>
+                            </div>
+                        </div>
+                    ) : (
+                    <>
                     {/* HISTORIQUE DIALOGUE (D13) */}
                     {pronunciationType === 'dialogue' && (
                         <DialogueHistory
@@ -809,6 +938,8 @@ export const PronunciationCoachView: React.FC<PronunciationCoachViewProps> = ({
                          )}
                      </div>
                      )}
+                    </>
+                    )}
                  </div>
              )}
         </div>

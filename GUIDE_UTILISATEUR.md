@@ -1,6 +1,6 @@
-# Guide utilisateur complet — Studeo v3.4.1
+# Guide utilisateur complet — Studeo v3.4.2
 
-> *Généré automatiquement depuis `constants/help/fr.ts` — Mise à jour : 28/12/2026*
+> *Généré automatiquement depuis `constants/help/fr.ts` — Mise à jour : 29/12/2026*
 
 ## Sommaire
 

@@ -1,8 +1,8 @@
 import type { HelpGuideData } from './types';
 
 export const HELP_GUIDE_EN: HelpGuideData = {
-    version: '3.4.1',
-    updatedAt: '2026-12-28',
+    version: '3.4.2',
+    updatedAt: '2026-12-29',
     ui: {
         title: 'Studeo Help Center',
         subtitle: 'Practical guides, module sheets, and troubleshooting',

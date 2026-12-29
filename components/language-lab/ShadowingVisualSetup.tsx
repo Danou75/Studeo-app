@@ -4,6 +4,7 @@ import {
     VISUAL_RATE_PRESETS,
     VisualPhraseItem,
     VisualRhythm,
+    buildVisualIntroAndExercises,
     estimateVisualSessionSeconds,
     parseVisualList,
     prepareFromLabSource,
@@ -16,6 +17,7 @@ import {
     generateShadowingPhrases,
 } from './shadowingGeneration';
 import { sortVoicesLocalFirst } from './ShadowingVisualPlayer';
+import { EditablePhraseList } from './EditablePhraseList';
 import { AnchoredPopover } from '../ui/AnchoredPopover';
 import { useDraftState } from '../../hooks/useDraftState';
 import { draftKey, generationTokenKey, useLabDraftStore } from '../../stores/useLabDraftStore';
@@ -106,6 +108,7 @@ const RATE_CHOICES = [
 
 export interface VisualLaunchPayload {
     phrases: VisualPhraseItem[];
+    introPhrase?: VisualPhraseItem | null;
     rate: number;
     rhythm: VisualRhythm;
     repetitions: number;
@@ -153,6 +156,7 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
         'auto',
     );
     const [excludedIds, setExcludedIds] = useDraftState<string[]>(k('excludedIds'), []);
+    const [introEndIndex, setIntroEndIndex] = useDraftState<number>(k('introEndIndex'), -1);
     const [lastSourceKey, setLastSourceKey] = useDraftState<string>(k('lastSourceKey'), '');
 
     // Édition locale pour toute source (supprimer / ajouter / éditer le texte)
@@ -161,10 +165,6 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
         null,
     );
     const [editedSourceKey, setEditedSourceKey] = useDraftState<string>(k('editedSourceKey'), '');
-    const [isEditingRaw, setIsEditingRaw] = useState(false);
-    const [rawDraft, setRawDraft] = useState('');
-    const [newItemText, setNewItemText] = useState('');
-    const [newItemTranslation, setNewItemTranslation] = useState('');
     const customItemSeqRef = useRef(0);
 
     // Cache de génération IA pour les thèmes (conservé au retour des Paramètres, D8)
@@ -208,14 +208,14 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
     useEffect(() => {
         if (lastSourceKey && lastSourceKey !== currentSourceKey) {
             setExcludedIds([]);
+            setIntroEndIndex(-1);
             setEditedItems(null);
             setEditedSourceKey('');
-            setIsEditingRaw(false);
         }
         if (lastSourceKey !== currentSourceKey) {
             setLastSourceKey(currentSourceKey);
         }
-    }, [currentSourceKey, lastSourceKey, setExcludedIds, setEditedItems, setEditedSourceKey, setLastSourceKey]);
+    }, [currentSourceKey, lastSourceKey, setExcludedIds, setIntroEndIndex, setEditedItems, setEditedSourceKey, setLastSourceKey]);
 
     const runThemeGeneration = useCallback(async () => {
         if (effectiveSource.type !== 'theme') return;
@@ -248,6 +248,7 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
             setGeneratedKey(currentSourceKey);
             setEditedItems(null);
             setEditedSourceKey('');
+            setIntroEndIndex(-1);
             setExcludedIds([]);
         } catch (err) {
             if (!isCurrent()) return;
@@ -272,6 +273,7 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
         setGeneratedKey,
         setEditedItems,
         setEditedSourceKey,
+        setIntroEndIndex,
         setExcludedIds,
     ]);
 
@@ -331,16 +333,26 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
     );
 
     const includedItems = useMemo(() => items.filter((i) => i.included), [items]);
+    const { introPhrase, exercisePhrases } = useMemo(
+        () => buildVisualIntroAndExercises(items, introEndIndex),
+        [items, introEndIndex],
+    );
+    const includedExercises = useMemo(
+        () => exercisePhrases.filter((i) => i.included),
+        [exercisePhrases],
+    );
+    const hasPlayableContent = Boolean(introPhrase) || includedExercises.length > 0;
     const hasTranslations = useMemo(() => items.some((i) => Boolean(i.translation)), [items]);
 
     const estimatedSec = useMemo(
         () =>
-            estimateVisualSessionSeconds(items, {
+            estimateVisualSessionSeconds(exercisePhrases, {
                 rate: prefs.rate,
                 rhythm: prefs.rhythm,
                 repetitions: prefs.repetitions,
+                introText: introPhrase?.text,
             }),
-        [items, prefs.rate, prefs.rhythm, prefs.repetitions],
+        [exercisePhrases, prefs.rate, prefs.rhythm, prefs.repetitions, introPhrase?.text],
     );
 
     const mismatchHint = useMemo(
@@ -350,47 +362,23 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
 
     const sortedVoices = useMemo(() => sortVoicesLocalFirst(availableVoices), [availableVoices]);
     const noVoiceAvailable = availableVoices.length === 0;
-    const canStart = !isGenerating && !genError && includedItems.length > 0 && !noVoiceAvailable;
-
-    const toggleItem = (id: string) => {
-        setExcludedIds(
-            excludedSet.has(id) ? excludedIds.filter((x) => x !== id) : [...excludedIds, id],
-        );
-    };
-
-    const startHere = (index: number) => {
-        const beforeIds = items.slice(0, index).map((i) => i.id);
-        const afterExcluded = excludedIds.filter((id) => {
-            const idx = items.findIndex((i) => i.id === id);
-            return idx >= index;
-        });
-        setExcludedIds(Array.from(new Set([...beforeIds, ...afterExcluded])));
-    };
-
-    const stopHere = (index: number) => {
-        const afterIds = items.slice(index + 1).map((i) => i.id);
-        const beforeExcluded = excludedIds.filter((id) => {
-            const idx = items.findIndex((i) => i.id === id);
-            return idx <= index;
-        });
-        setExcludedIds(Array.from(new Set([...beforeExcluded, ...afterIds])));
-    };
+    const canStart = !isGenerating && !genError && hasPlayableContent && !noVoiceAvailable;
 
     const deleteItem = (id: string) => {
         const base = hasEdits && editedItems ? editedItems : parsedSync.items;
+        const deletedIdx = base.findIndex((i) => i.id === id);
         const next = base.filter((i) => i.id !== id);
         setEditedItems(next);
         setEditedSourceKey(currentSourceKey);
+        if (deletedIdx !== -1 && deletedIdx <= introEndIndex) {
+            setIntroEndIndex(introEndIndex - 1);
+        }
         if (excludedSet.has(id)) {
             setExcludedIds(excludedIds.filter((x) => x !== id));
         }
     };
 
-    const addItem = (e?: React.FormEvent) => {
-        if (e) e.preventDefault();
-        const text = newItemText.trim();
-        if (!text) return;
-        const translation = newItemTranslation.trim() || undefined;
+    const addItem = (text: string, translation?: string) => {
         customItemSeqRef.current += 1;
         const base = hasEdits && editedItems ? editedItems : parsedSync.items;
         const nextItem: VisualPhraseItem = {
@@ -401,31 +389,21 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
         };
         setEditedItems([...base, nextItem]);
         setEditedSourceKey(currentSourceKey);
-        setNewItemText('');
-        setNewItemTranslation('');
     };
 
-    const openRawEditor = () => {
-        const lines = items.map((item) =>
-            item.translation ? `| ${item.text} | ${item.translation} |` : item.text,
-        );
-        setRawDraft(lines.join('\n'));
-        setIsEditingRaw(true);
-    };
-
-    const applyRawEditor = () => {
-        const result = parseVisualList(rawDraft);
+    const applyRawEditor = (nextRaw: string) => {
+        const result = parseVisualList(nextRaw);
         setEditedItems(result.items);
         setEditedSourceKey(currentSourceKey);
+        setIntroEndIndex(-1);
         setExcludedIds([]);
-        setIsEditingRaw(false);
     };
 
     const resetEdits = () => {
         setEditedItems(null);
         setEditedSourceKey('');
+        setIntroEndIndex(-1);
         setExcludedIds([]);
-        setIsEditingRaw(false);
     };
 
     return (
@@ -616,187 +594,61 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
             {/* Aperçu des phrases (D5) */}
             {!isGenerating && !genError && (
                 items.length > 0 || hasEdits ? (
-                    <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/70 overflow-hidden">
-                        <div className="px-3 py-2.5 bg-gray-50 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <div className="font-bold text-gray-700 dark:text-gray-200">
-                                {includedItems.length} / {items.length} phrase{items.length > 1 ? 's' : ''} ·{' '}
-                                <span className="text-primary">{formatEstDuration(estimatedSec)}</span>
-                            </div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                                {!isEditingRaw && (
-                                    <button
-                                        type="button"
-                                        onClick={openRawEditor}
-                                        className="text-[11px] px-2 py-0.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 font-semibold"
-                                    >
-                                        <i className="fas fa-pen mr-1 text-[9px]" aria-hidden="true" />
-                                        Éditer le texte
-                                    </button>
-                                )}
-                                {hasEdits && !isEditingRaw && (
-                                    <button
-                                        type="button"
-                                        onClick={resetEdits}
-                                        className="text-[11px] text-amber-600 dark:text-amber-400 hover:underline font-semibold"
-                                    >
-                                        Réinitialiser
-                                    </button>
-                                )}
-                                {!isEditingRaw && items.length > 0 && (
-                                    <>
-                                        <button
-                                            type="button"
-                                            onClick={() => setExcludedIds([])}
-                                            className="text-[11px] text-primary hover:underline font-semibold"
-                                        >
-                                            Tout cocher
-                                        </button>
-                                        <span className="text-gray-300">|</span>
-                                        <button
-                                            type="button"
-                                            onClick={() => setExcludedIds(items.map((i) => i.id))}
-                                            className="text-[11px] text-gray-500 hover:underline"
-                                        >
-                                            Tout décocher
-                                        </button>
-                                    </>
-                                )}
-                            </div>
-                        </div>
-
-                        {isEditingRaw ? (
-                            <div className="p-3 space-y-2.5">
-                                <p className="text-[11px] text-gray-500 dark:text-gray-400">
-                                    Une phrase par ligne (format{' '}
-                                    <code className="text-[10px] bg-gray-100 dark:bg-gray-700 px-1 rounded">
-                                        phrase
-                                    </code>{' '}
-                                    ou{' '}
-                                    <code className="text-[10px] bg-gray-100 dark:bg-gray-700 px-1 rounded">
-                                        | phrase | traduction |
-                                    </code>
-                                    ).
-                                </p>
-                                <textarea
-                                    rows={8}
-                                    value={rawDraft}
-                                    onChange={(e) => setRawDraft(e.target.value)}
-                                    aria-label="Contenu éditable du fichier"
-                                    className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-2.5 text-xs font-mono text-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-primary/40 outline-none"
-                                />
-                                <div className="flex items-center justify-end gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => setIsEditingRaw(false)}
-                                        className="px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-                                    >
-                                        Annuler
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={applyRawEditor}
-                                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-primary text-white hover:opacity-90"
-                                    >
-                                        Appliquer
-                                    </button>
-                                </div>
-                            </div>
-                        ) : (
-                            <>
-                                {items.length > 0 ? (
-                                    <div className="max-h-56 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-700/60">
-                                        {items.map((item, idx) => (
-                                            <div
-                                                key={item.id}
-                                                className={`px-3 py-2 flex items-start gap-2.5 text-xs ${
-                                                    item.included ? '' : 'opacity-45'
-                                                }`}
-                                            >
-                                                <input
-                                                    type="checkbox"
-                                                    checked={item.included}
-                                                    onChange={() => toggleItem(item.id)}
-                                                    className="mt-0.5 rounded accent-primary"
-                                                    aria-label={`Inclure la phrase ${idx + 1}`}
-                                                />
-                                                <div className="flex-1 min-w-0">
-                                                    <p className="text-gray-800 dark:text-gray-100 break-words">
-                                                        {item.text}
-                                                    </p>
-                                                    {item.translation && (
-                                                        <p className="text-[11px] text-gray-400 dark:text-gray-500 truncate">
-                                                            {item.translation}
-                                                        </p>
-                                                    )}
-                                                </div>
-                                                <div className="shrink-0 flex items-center gap-1">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => startHere(idx)}
-                                                        title="Commencer ici (exclut ce qui précède)"
-                                                        className="px-1.5 py-0.5 rounded text-[10px] bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-primary/15 hover:text-primary"
-                                                    >
-                                                        Commencer ici
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => stopHere(idx)}
-                                                        title="Arrêter ici (exclut ce qui suit)"
-                                                        className="px-1.5 py-0.5 rounded text-[10px] bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-primary/15 hover:text-primary"
-                                                    >
-                                                        Arrêter ici
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => deleteItem(item.id)}
-                                                        title="Supprimer cet élément"
-                                                        aria-label={`Supprimer la phrase ${idx + 1}`}
-                                                        className="px-1.5 py-0.5 rounded text-[10px] text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20"
-                                                    >
-                                                        <i className="fas fa-trash-alt" aria-hidden="true" />
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                ) : (
-                                    <div className="px-3 py-4 text-center text-xs text-gray-400 dark:text-gray-500">
-                                        Aucun élément. Ajoutez une phrase ci-dessous ou cliquez sur « Éditer le texte ».
-                                    </div>
-                                )}
-
-                                <form
-                                    onSubmit={addItem}
-                                    className="px-3 py-2.5 bg-gray-50/70 dark:bg-gray-800/60 border-t border-gray-200 dark:border-gray-700 flex flex-col sm:flex-row gap-2"
+                    <EditablePhraseList
+                        items={items}
+                        excludedIds={excludedIds}
+                        onChangeExcludedIds={setExcludedIds}
+                        hasEdits={hasEdits}
+                        onDeleteItem={deleteItem}
+                        onAddItem={addItem}
+                        onApplyRawText={applyRawEditor}
+                        onResetEdits={resetEdits}
+                        summaryCountText={`${includedExercises.length} / ${exercisePhrases.length} phrase${exercisePhrases.length > 1 ? 's' : ''}`}
+                        durationLabel={formatEstDuration(estimatedSec)}
+                        headerSummaryPrefix={
+                            introPhrase ? (
+                                <span className="inline-block mr-1.5 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 text-[10px] font-extrabold">
+                                    Intro +
+                                </span>
+                            ) : undefined
+                        }
+                        headerExtraActions={
+                            introEndIndex >= 0 ? (
+                                <button
+                                    type="button"
+                                    onClick={() => setIntroEndIndex(-1)}
+                                    className="text-[11px] text-amber-600 dark:text-amber-400 hover:underline font-semibold"
                                 >
-                                    <input
-                                        type="text"
-                                        value={newItemText}
-                                        onChange={(e) => setNewItemText(e.target.value)}
-                                        placeholder="Nouvelle phrase ou expression…"
-                                        aria-label="Nouvelle phrase"
-                                        className="flex-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-2.5 py-1.5 text-xs text-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-primary/40 outline-none"
-                                    />
-                                    <input
-                                        type="text"
-                                        value={newItemTranslation}
-                                        onChange={(e) => setNewItemTranslation(e.target.value)}
-                                        placeholder="Traduction (optionnel)"
-                                        aria-label="Traduction optionnelle"
-                                        className="sm:w-44 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-2.5 py-1.5 text-xs text-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-primary/40 outline-none"
-                                    />
-                                    <button
-                                        type="submit"
-                                        disabled={!newItemText.trim()}
-                                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-primary text-white hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-                                    >
-                                        <i className="fas fa-plus mr-1 text-[10px]" aria-hidden="true" />
-                                        Ajouter
-                                    </button>
-                                </form>
-                            </>
-                        )}
-                    </div>
+                                    Retirer l’intro
+                                </button>
+                            ) : undefined
+                        }
+                        isRowHighlighted={(_, idx) => introEndIndex >= 0 && idx <= introEndIndex}
+                        renderRowBadge={(_, idx) =>
+                            introEndIndex >= 0 && idx <= introEndIndex ? (
+                                <span className="inline-block mr-1.5 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 text-[10px] font-bold align-middle">
+                                    Intro
+                                </span>
+                            ) : undefined
+                        }
+                        renderRowExtraActions={(_, idx) => {
+                            const isIntroBoundary = idx === introEndIndex;
+                            return (
+                                <button
+                                    type="button"
+                                    onClick={() => setIntroEndIndex(isIntroBoundary ? -1 : idx)}
+                                    title="Définir toutes les lignes jusqu'ici comme introduction (lue en une seule fois, sans répétition ni temps de réponse)"
+                                    className={`px-1.5 py-0.5 rounded text-[10px] transition-colors ${
+                                        isIntroBoundary
+                                            ? 'bg-amber-500 text-white font-bold'
+                                            : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-amber-500/15 hover:text-amber-700 dark:hover:text-amber-300'
+                                    }`}
+                                >
+                                    Intro jusqu'ici
+                                </button>
+                            );
+                        }}
+                    />
                 ) : (
                     /* R1 : Aucune phrase exploitable */
                     <div className="rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 p-3 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-2">
@@ -909,7 +761,8 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
                 disabled={!canStart}
                 onClick={() =>
                     onLaunch({
-                        phrases: includedItems,
+                        phrases: includedExercises,
+                        introPhrase,
                         rate: prefs.rate,
                         rhythm: prefs.rhythm,
                         repetitions: prefs.repetitions,
@@ -924,8 +777,8 @@ export const ShadowingVisualSetup: React.FC<ShadowingVisualSetupProps> = ({
             >
                 <i className="fas fa-play" aria-hidden="true" />
                 <span>
-                    {includedItems.length > 0
-                        ? `Démarrer (${includedItems.length} phrase${includedItems.length > 1 ? 's' : ''}, ${formatEstDuration(estimatedSec)})`
+                    {hasPlayableContent
+                        ? `Démarrer (${introPhrase ? 'Intro + ' : ''}${includedExercises.length} phrase${includedExercises.length > 1 ? 's' : ''}, ${formatEstDuration(estimatedSec)})`
                         : 'Démarrer'}
                 </span>
             </button>

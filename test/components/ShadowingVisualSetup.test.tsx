@@ -249,4 +249,49 @@ describe('ShadowingVisualSetup — écran simplifié sans onglets de source', ()
         fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
         expect(screen.getByText('Arrivederci!')).toBeInTheDocument();
     });
+
+    it('permet de définir les premières lignes comme introduction via « Intro jusqu’ici » et de la retirer', () => {
+        const onLaunch = vi.fn();
+
+        render(
+            <ShadowingVisualSetup
+                source={{
+                    type: 'transcript',
+                    rawText: '[00:00] Ciao a tutti.\n[00:03] Benvenuti.\n[00:07] Avete un tavolo?',
+                    label: 'Transcript',
+                }}
+                activeLang="it"
+                targetLangName="italien"
+                level="intermédiaire"
+                duration={10}
+                config={baseConfig}
+                availableVoices={[mockVoice]}
+                selectedVoice={mockVoice}
+                onSelectVoice={vi.fn()}
+                onBack={vi.fn()}
+                onLaunch={onLaunch}
+            />,
+        );
+
+        const introButtons = screen.getAllByRole('button', { name: "Intro jusqu'ici" });
+        // Marque les 2 premières lignes comme introduction
+        fireEvent.click(introButtons[1]);
+
+        expect(screen.getByText('Intro +')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Retirer l’intro' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /Démarrer/i }));
+        expect(onLaunch).toHaveBeenCalledTimes(1);
+        expect(onLaunch.mock.calls[0][0].introPhrase).toMatchObject({
+            id: 'vp-intro',
+            text: 'Ciao a tutti. Benvenuti.',
+        });
+        expect(onLaunch.mock.calls[0][0].phrases.map((p: any) => p.text)).toEqual([
+            'Avete un tavolo?',
+        ]);
+
+        // Retirer l'intro restaure les 3 phrases d'exercice
+        fireEvent.click(screen.getByRole('button', { name: 'Retirer l’intro' }));
+        expect(screen.queryByText('Intro +')).not.toBeInTheDocument();
+    });
 });

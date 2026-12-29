@@ -15,6 +15,7 @@ import {
 } from '../sourceImportUtils';
 import { toUserFacingError, UserFacingError } from '../../../services/aiErrorMessages';
 import type { SavedSourceContent } from '../../../types';
+import type { VisualPhraseItem } from '../visualShadowingUtils';
 
 export function toSavedSourceContent(
     payload: SourcePayload,
@@ -45,6 +46,7 @@ export type SourceTab = 'file' | 'transcript' | 'json';
 export interface SourceFile {
     name: string;
     text: string;
+    rawText?: string;
     preview: string;
 }
 
@@ -61,11 +63,14 @@ export interface SourcePayload {
     kind: JsonKind | 'md' | 'transcript';
     label: string;
     text: string;
+    rawText?: string;
     json?: unknown;
+    editedItems?: VisualPhraseItem[];
     truncated: boolean;
 }
 
 export interface UsePronunciationSourceReturn {
+    activeLang: string;
     tab: SourceTab;
     setTab: (tab: SourceTab) => void;
     file: SourceFile | null;
@@ -135,6 +140,7 @@ export const usePronunciationSource = (activeLang = 'default'): UsePronunciation
                     setFile({
                         name: selectedFile.name.replace(/\.(md|txt)$/i, ''),
                         text,
+                        rawText: result.text,
                         preview: text.slice(0, 300) + (text.length > 300 ? '…' : ''),
                     });
                 }
@@ -153,6 +159,7 @@ export const usePronunciationSource = (activeLang = 'default'): UsePronunciation
                 kind: 'md',
                 label: file.name,
                 text: file.text,
+                rawText: file.rawText ?? file.text,
                 truncated: file.text.length > SOURCE_IMPORT_MAX_CHARS,
             };
         }
@@ -162,6 +169,7 @@ export const usePronunciationSource = (activeLang = 'default'): UsePronunciation
                 kind: 'transcript',
                 label: 'Transcript',
                 text: clean,
+                rawText: transcript,
                 truncated: clean.length > SOURCE_IMPORT_MAX_CHARS,
             };
         }
@@ -199,6 +207,7 @@ export const usePronunciationSource = (activeLang = 'default'): UsePronunciation
             setFile({
                 name: saved.name,
                 text: saved.text,
+                rawText: saved.text,
                 preview: saved.text.slice(0, 300) + (saved.text.length > 300 ? '…' : ''),
             });
         } else if (saved.kind === 'transcript') {
@@ -221,6 +230,7 @@ export const usePronunciationSource = (activeLang = 'default'): UsePronunciation
     }, []);
 
     return {
+        activeLang,
         tab,
         setTab,
         file,
